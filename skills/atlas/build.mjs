@@ -23,6 +23,8 @@ const argVal = (k) => { const i = args.indexOf(k); return i > -1 ? args[i + 1] :
 const repo = argVal("--repo") ? path.resolve(argVal("--repo")) : path.resolve(modelDir, (model.repo || "..").replace(/^~/, process.env.HOME));
 const git = (a, input) => { const r = spawnSync("git", ["-C", repo, ...a], { input, maxBuffer: 1 << 30 }); return r.status === 0 ? r.stdout : null; };
 const codex = args.includes("--codex");
+const live = args.includes("--serve");
+if (live && (!codex || args.includes("--share"))) throw new Error("--serve requires a private --codex build");
 for (const flag of ["--repo", "--base", "--head", "--label", "--title", "--description", "--url", "--out"]) {
   if (args.includes(flag) && (!argVal(flag) || argVal(flag).startsWith("--"))) throw new Error("Missing value for " + flag);
 }
@@ -915,8 +917,9 @@ if (patchData && (base || codex)) {
 }
 let tpl = fs.readFileSync(path.join(here, "viewer.html"), "utf8");
 if (codex) tpl = await offlineViewer(tpl);
+const renderPage = (payload) => tpl.replace("/*__TITLE__*/", () => `${String(model.name).replaceAll("<", "&lt;")} atlas`).replace("/*__DATA__*/null", () => JSON.stringify(payload).replace(/</g, "\\u003c"));
 fs.mkdirSync(path.dirname(out), { recursive: true });
-fs.writeFileSync(out, tpl.replace("/*__TITLE__*/", () => `${String(model.name).replaceAll("<", "&lt;")} atlas`).replace("/*__DATA__*/null", () => JSON.stringify(data).replace(/</g, "\\u003c")));
+fs.writeFileSync(out, renderPage(data));
 // Opt this clone in to the turn hook. The marker lives in .git, which a clone never copies, so a repo that ships its
 // own .atlas/model.json isn't recorded or rebuilt until someone here builds it on purpose. The hook's rebuilds set
 // ATLAS_HOOK and don't count.
@@ -950,4 +953,11 @@ if (args.includes("--summary")) {
   const agg = new Map();
   for (const e of fileEdges.values()) { const a = g(e.s), b = g(e.t); if (a !== b) agg.set(a + " -> " + b, (agg.get(a + " -> " + b) || 0) + e.w); }
   console.log("connections:\n  " + [...agg].sort((x, y) => y[1] - x[1]).slice(0, 40).map(([k, w]) => `${k}  ${w}`).join("\n  "));
+}
+if (live) {
+  const { serve } = await import("./chat.mjs");
+  const { url, stop } = await serve(renderPage({ ...data, live: true, revision: head }), repo);
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  console.log("Atlas chat " + url);
 }

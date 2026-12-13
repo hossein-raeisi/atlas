@@ -1,6 +1,6 @@
 # Atlas in Codex
 
-Build a private, local HTML file. Treat a PR or MR URL as a request to visualize the change in the whole repository. Review the code only if asked. Never post to the request, publish the map, install hooks or change branches as part of visualization.
+Build a private local map with interactive Codex chat and a standalone HTML export. Treat a PR or MR URL as a request to visualize the change in the whole repository. Review the code only if asked. Never post to the request, publish the map, install hooks or change branches as part of visualization.
 
 ## Pick the revision
 
@@ -17,7 +17,7 @@ Use an existing model as a starting point, preserving its deliberate exclusions.
 
 ## Build and verify
 
-Use Node 20+ and Git. Construct the argument list directly, passing each metadata value as one argument. Summarize the description in one or two short plain-text sentences in the user's language. Leave it out if unclear. Use the original title. For example, from the skill directory:
+Use Node 20+, Git and the signed-in Codex CLI. Construct the argument list directly, passing each metadata value as one argument. Summarize the description in one or two short plain-text sentences in the user's language. Leave it out if unclear. Use the original title. For example, from the skill directory:
 
 ```sh
 node build.mjs "$model" --repo "$repo" --codex --summary --out "$output" \
@@ -28,4 +28,16 @@ node build.mjs "$model" --repo "$repo" --codex --summary --out "$output" \
 - Use a short label such as `PR #42` or `MR !42`. Omit request metadata for plain Git comparisons. For a plain map omit the base, label and metadata.
 - The first Codex build downloads and verifies the public ELK layout library and its license. Subsequent builds use the cache. Comparison pages contain the selected diffs, including intermediate commits. Respect requests to omit code by using `--no-diffs`. No source bundle or prompt history is included.
 - Check the build summary and index against the tracked inventory. Repair grouping until no files are unplaced. Compare the net totals with `git diff --numstat -M <base> <head>`. Explain excluded files, binary changes, truncated patches or unavailable history that affect the result. The timeline defaults to 100 first-parent commits. The net comparison always covers the whole range.
-- Return a browser-ready local file URI and an OS-specific open command if HTML links open in a source preview. Mention that **Full map** removes highlights, **Open changes** expands changed groups and **Ask Codex** prepares an editable prompt to paste into Codex. Keep the answer brief.
+
+## Open the interactive map
+
+- By default run the verified build again with `--serve` added. Use a background task that survives your reply. Keep the mapped clone available while serving. Capture the printed `Atlas chat http://127.0.0.1:…/` URL privately. On Linux with a user service manager you can run the command as a transient user service, for example
+  ```sh
+  systemd-run --user --quiet --collect --working-directory="$PWD" -p UMask=0077 \
+    -p "StandardOutput=file:$log" "$(command -v node)" "$skill/build.mjs" "$model" \
+    --repo "$repo" --codex --out "$output" --serve "${revision_args[@]}"
+  ```
+  Use absolute paths, a fresh log inside your private map directory, and the same revision and metadata arguments as above in the shell array `revision_args`. Ensure the service can find the signed-in `codex` command on PATH.
+- Check the URL returns the map with live chat enabled. Opening a page starts no model call. Don't submit questions on the user's behalf as part of routine map generation. Return a clickable local link. Mention **Ask Codex** on the map or in a diff, **Full map** and **Open changes** as relevant. Keep the answer brief.
+- A question or preset sends the selected context, including relevant patch excerpts, through the user's CLI in an ephemeral read-only thread. Each tab keeps follow-ups for 30 minutes of inactivity. The loopback server expires two hours after the last page load or question. Keep URLs private. Never expose the server on a network interface or tunnel it.
+- For an offline-only request, a request to keep code out of chat, or an environment without a usable local CLI or loopback server, omit `--serve`. Give a browser-ready file URI, explain the limitation, and offer an OS-specific open command if file links open in a source preview. The offline **Prepare prompt** action is manual.
