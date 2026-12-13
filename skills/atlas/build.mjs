@@ -24,6 +24,9 @@ const repo = argVal("--repo") ? path.resolve(argVal("--repo")) : path.resolve(mo
 const git = (a, input) => { const r = spawnSync("git", ["-C", repo, ...a], { input, maxBuffer: 1 << 30 }); return r.status === 0 ? r.stdout : null; };
 const codex = args.includes("--codex");
 const live = args.includes("--serve");
+const agent = args.includes("--agent"), network = args.includes("--network");
+if (agent && !live) throw new Error("--agent requires --serve");
+if (network && !agent) throw new Error("--network requires --agent");
 if (live && (!codex || args.includes("--share"))) throw new Error("--serve requires a private --codex build");
 for (const flag of ["--repo", "--base", "--head", "--label", "--title", "--description", "--url", "--out"]) {
   if (args.includes(flag) && (!argVal(flag) || argVal(flag).startsWith("--"))) throw new Error("Missing value for " + flag);
@@ -936,7 +939,7 @@ if (args.includes("--summary")) {
 }
 if (live) {
   const { serve } = await import("./chat.mjs");
-  const { url, stop } = await serve(renderPage({ ...data, live: true, revision: head }), repo);
+  const { url, stop } = await serve(renderPage({ ...data, live: true, revision: head, agent, network }), repo, { agent, network });
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   console.log("Atlas chat " + url);

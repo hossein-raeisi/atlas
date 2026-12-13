@@ -13,7 +13,8 @@ groups, then files.
 
 **Drill down.** Double-click a box to open it in place. Arrows attach to the deepest open box, and arrows
 leaving an open box merge at a gateway dot on its border, labelled with how they talk (HTTPS, SQL, actions).
-Hover for one line about any box. Drag boxes wherever you like; Atlas remembers where you put them.
+Hover for one line about any box. Drag a top-level box anywhere on the canvas, even past the original edges.
+**Fit** includes moved boxes. **Tidy** clears manual positions. Positions persist in this browser for the same origin.
 
 **See the database.** The datastore holds the real tables: columns, primary and foreign keys, and arrows from
 the code that uses each table. Reads Drizzle, JPA `@Entity`, SQL `CREATE TABLE` and Prisma.
@@ -79,11 +80,17 @@ the conversation as you move between boxes and commits. **New chat** resets it.
 
 Atlas serves one map on a private loopback URL. Keep the link private. Asking a question or choosing a preset
 sends the question, map selection, request metadata and relevant patch excerpts through your Codex CLI.
-Codex runs in a temporary read-only thread and can inspect the local repository. This uses your existing
-Codex login and may count towards your usage. Each tab has its own thread, which expires after 30 minutes
+Each tab starts a temporary thread with your local CLI. It uses your Codex login and may count towards your usage. A thread expires after 30 minutes
 of inactivity. The server shuts down after two hours without a page load or question. Ctrl+C stops it sooner.
 
-To rebuild manually with an existing model, pass local Git revisions. For a branch comparison use the merge base:
+**Agent mode.** Ask `$atlas` for a map with Codex agent access in a trusted checkout. For example, try
+`$atlas Map this branch with agent mode and network access`. Codex can use local tools, authenticated CLIs,
+skills and configured MCP servers. Use **Ask Codex** to give it tasks. Command and file approvals appear
+in chat when requested by the CLI. The footer shows the effective sandbox after the thread starts.
+Each conversation is separate from the session that generated the map. It works in the **current checkout**,
+which can differ from the displayed revision. Rebuild the map to see new changes.
+
+To rebuild manually with an existing model, pass local Git revisions. For a branch comparison use the merge base.
 
 ```sh
 node "$HOME/.agents/skills/atlas/build.mjs" .atlas/model.json --codex \
@@ -92,6 +99,8 @@ node "$HOME/.agents/skills/atlas/build.mjs" .atlas/model.json --codex \
   --out .atlas/branch/atlas.html --summary --serve
 ```
 
+- `--serve` alone with `--codex` keeps chat read-only. Add `--agent` to use the local CLI's permissions and tools. Add `--network` with `--agent` to request network access for workspace-write threads. Trust settings and managed policy still apply.
+- The skill reads an optional preference from `~/.config/atlas/chat-mode` for trusted local projects. Valid values are `read-only`, `agent`, and `agent-network`. An explicit request takes priority. Manual builds use the CLI flags.
 - Open the printed loopback link for live chat. Omit `--serve` for an offline-only build. The saved HTML always works offline and offers **Prepare prompt** for manual use. It contains no chat session or server address.
 - `--repo` selects the Git root when the model lives elsewhere. `--url` adds a link to the original request.
 - `--head` maps all tracked paths at that commit, including dotfiles and extensionless files. Model exclusions still apply. Unsupported formats, symlinks and files above 2 MiB get path entries. The checkout stays untouched. Without either revision flag, Atlas scans the working tree as usual.
@@ -161,7 +170,9 @@ the opt-in marker lives in `.git`, which a clone never copies. Neither the hooks
 they call `git` without a shell and read files as text.
 
 **Codex.** The [local chat](#codex) sends questions and selected context through your configured Codex provider.
-Codex can read repository files to answer questions. `--no-diffs` omits embedded patches from the map.
+Agent mode can edit files, run commands and use connected services with your permissions. Anyone with the local
+link and access to your loopback server can submit tasks. Keep the link private and use agent mode only in trusted
+projects. `--no-diffs` omits embedded patches from the map. The CLI can still read local files.
 For a standalone export without a chat connection, omit `--serve`.
 
 **Claude Code.** By default `/atlas` publishes a private Claude artifact that only you can open until you share it.

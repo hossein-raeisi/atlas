@@ -7,7 +7,7 @@ description: Create or refresh a full, interactive repository map with expandabl
 
 Run `/atlas [repo path] [refresh]` in Claude Code or `$atlas` with a repository, branch, PR or MR in Codex.
 
-**In Codex or for a PR/MR comparison**, read [codex.md](codex.md) first. Follow its local build and delivery steps instead of steps 4–6 below. In Codex serve the interactive map with read-only chat by default and keep the standalone HTML export. Use the model guidance here. Keep the whole repository visible with the change highlighted.
+**In Codex or for a PR/MR comparison**, read [codex.md](codex.md) first. Follow its local build and delivery steps instead of steps 4–6 below. In Codex serve the interactive map with the user’s selected chat mode from codex.md and keep the standalone HTML export. Use the model guidance here. Keep the whole repository visible with the change highlighted.
 
 The person wants to *see* a codebase, not read about it. The page is a canvas of boxes. Double-click opens a
 box in place, arrows attach to the deepest open box, and arrows leaving an open box merge at a gateway dot on
@@ -98,7 +98,7 @@ source. For that to work the published artifact must declare the `sample` capabi
 first publish of code that uses it, and keep it on every republish. Without it, the menu offers only
 "Copy for Claude Code" (a prompt to paste here, where the real code can be read).
 
-Hand-placed positions live in the viewer's browser storage. Rebuilding never moves the person's boxes.
+Top-level boxes move freely across the canvas. Manual positions live in browser storage for the current origin. A new server port starts a new layout.
 
 ## model.json
 
