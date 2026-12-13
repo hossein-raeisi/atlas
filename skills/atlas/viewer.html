@@ -187,6 +187,32 @@ svg#edges.hide{opacity:0}
 #diffPrompt textarea{width:100%;box-sizing:border-box;margin:6px 0;padding:8px;min-height:70px;max-height:30vh;resize:vertical;background:var(--bg);color:var(--ink);border:1px solid var(--mute);border-radius:6px;font:14px/1.4 ui-monospace,monospace}
 #diffPrompt button{font:inherit;background:var(--ink);color:var(--bg);border:none;border-radius:6px;padding:6px 12px;cursor:pointer}
 #diffPrompt span{padding-left:8px;font-size:13px}
+#chatOpen,#chat{position:fixed;right:16px;top:16px;background:var(--card);color:var(--ink);border:1px solid color-mix(in srgb,var(--line) 25%,transparent);border-radius:10px;box-shadow:0 6px 24px rgb(0 0 0/.12)}
+#chatOpen{z-index:6;padding:9px 14px;cursor:pointer;font:600 14px Inter,sans-serif}
+#chat{z-index:17;width:min(400px,calc(100vw - 32px));bottom:74px;flex-direction:column;font:14px/1.5 Inter,sans-serif}
+#chat:not([hidden]){display:flex}
+#chat header,#chat form{display:flex;align-items:center;gap:8px;padding:12px 14px}
+#chat header{padding-bottom:0}
+#chat b{flex:1;font-size:16px}
+#chat button{border:0;background:none;color:var(--mute);cursor:pointer;font:500 13px Inter,sans-serif;padding:6px 8px;border-radius:6px}
+#chat button:hover{color:var(--ink);background:color-mix(in srgb,var(--line) 8%,transparent)}
+#chat #chatClose{font-size:20px;line-height:1}
+#chatScope{font-size:12px;color:var(--mute);overflow-wrap:anywhere;max-height:4.5em;overflow:auto;padding:4px 14px 12px}
+#chatLog{flex:1;padding:0 14px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;border-block:1px solid color-mix(in srgb,var(--line) 15%,transparent)}
+#chatLog p{margin:16px 0;unicode-bidi:plaintext}
+#chatLog .q{background:color-mix(in srgb,var(--acc) 12%,var(--card));margin-left:auto;width:fit-content;max-width:88%;padding:8px 12px;border-radius:12px 12px 2px}
+#chatLog .error{color:var(--rm)}
+#chat #starter{margin:16px 0;border:1px solid color-mix(in srgb,var(--line) 30%,transparent);color:var(--ink)}
+#chat textarea{flex:1;min-width:0;resize:vertical;max-height:20vh;font:14px/1.45 Inter,sans-serif;padding:8px 10px;border-radius:8px;border:1px solid color-mix(in srgb,var(--line) 30%,transparent);background:var(--bg);color:var(--ink)}
+#chat #chatSend{background:var(--ink);color:var(--bg);padding:9px 12px}
+#chat footer{padding:0 14px 12px;font-size:12px;color:var(--mute)}
+body:has(#chat:not([hidden])) #diff{right:430px;width:min(720px,calc(100vw - 446px))}
+@media(max-width:930px){
+ body:has(#chat:not([hidden])) #diff{right:16px;width:calc(100vw - 32px);bottom:55vh}
+ body:has(#diff.on) #chat{top:calc(45vh + 8px);width:calc(100vw - 32px);bottom:16px}
+ #diff header{flex-wrap:wrap}#diff header b{min-width:140px}
+}
+@media(max-width:580px){body:has(#chatOpen:not([hidden])) #request{width:calc(100vw - 150px)}}
 </style>
 </head>
 <body>
@@ -195,6 +221,14 @@ svg#edges.hide{opacity:0}
 <div id="stage"><div id="world"><svg id="edges"></svg></div></div>
 <div id="tip"></div>
 <div id="hint">Double-click a box to open it. Drag to move. Scroll or +/− to zoom. Right-click to ask. Pick a commit below to see what changed.</div>
+<button id="chatOpen" type="button" hidden>Ask Codex</button>
+<section id="chat" aria-label="Ask Codex" hidden>
+  <header><b>Ask Codex</b><button id="chatNew" type="button">New chat</button><button id="chatClose" type="button" aria-label="Close chat">×</button></header>
+  <div id="chatScope"></div>
+  <div id="chatLog" role="log"><button id="starter" type="button"></button></div>
+  <form id="chatForm"><textarea id="chatInput" rows="2" maxlength="8000" aria-label="Question for Codex" placeholder="Ask a question…"></textarea><button id="chatSend">Send</button></form>
+  <footer>Read-only · Sends your question and selection to Codex</footer>
+</section>
 <div id="menu" role="menu"></div>
 <div id="ask" role="dialog" aria-label="Ask about this box"><header><b id="askT"></b><button id="askX" type="button" aria-label="Close">×</button></header><div class="log" id="askLog"></div><form id="askF"><input id="askI" autocomplete="off" placeholder="Ask about this…"><button type="submit">Ask</button></form></div>
 <div id="cap"><b id="capT"></b><span id="capM"></span><select id="fileDiff" aria-label="File diffs" hidden></select><button id="openChg" type="button">Open changes</button></div>
@@ -554,6 +588,7 @@ stage.addEventListener("pointerup", (ev) => {
   if (dragged) return;
   const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".n");
   sel = el ? (sel === el.dataset.id ? null : el.dataset.id) : null;
+  if (live && !chat.hidden && !diffBox.classList.contains("on")) { scope = sel || D.root; updateScope(); }
   paintSelection();
 });
 stage.addEventListener("pointercancel", up);
@@ -691,6 +726,7 @@ function setSpan(a, b, lane = "c") {
   document.getElementById("diff").classList.remove("on");
   cur = a == null ? null : { lane, a: Math.min(a, b), b: Math.max(a, b) };
   computeChanges();
+  if (live) updateScope();
   document.body.classList.toggle("hist", !!cur);
   document.body.classList.toggle("hist-t", cur?.lane === "t");
   for (const L of ["c", "t"]) [...laneEl[L].children].forEach((t, i) => t.classList.toggle("on", !!cur && cur.lane === L && i >= cur.a && i <= cur.b));
@@ -771,8 +807,8 @@ const diffBox = document.getElementById("diff");
 const diffPrompt = document.getElementById("diffPrompt"), question = document.getElementById("question");
 const diffAsk = document.getElementById("diffAsk"), copyStatus = document.getElementById("copyStatus");
 if (D.codex) {
-  diffAsk.textContent = "Ask Codex";
-  diffPrompt.querySelector("label").textContent = "Edit the question and context, then paste into Codex.";
+  diffAsk.textContent = D.live ? "Ask Codex" : "Prepare prompt";
+  diffPrompt.querySelector("label").textContent = "Offline export · Edit or copy this prompt for Codex.";
 }
 function selectedFile(path) {
   return picked().filter((c) => c.files.some((f) => f.p === path));
@@ -789,6 +825,7 @@ async function showDiff(path) {
   const ed = document.getElementById("diffEd"); ed.style.display = tpl ? "" : "none";
   ed.href = tpl ? tpl.replaceAll("{path}", encodeURI(H.repoPath + "/" + path)).replaceAll("{line}", f0?.line || 1) : "#";
   diffBox.dataset.path = path; diffBox.classList.add("on");
+  if (live && !chat.hidden) openChat("f:" + path);
   const body = document.getElementById("diffB"); body.textContent = "Loading…";
   const data = await loadDiffs();
   if (!data) { body.textContent = tpl ? "The diff isn't available here. Copy the git command, or open the file in your editor." : "The diff isn't available here. Copy the git command."; return; }
@@ -818,6 +855,7 @@ document.getElementById("diffCp").onclick = async () => {
 // A local file has no chat transport. Keep the question and patch visible and editable.
 diffAsk.onclick = async () => {
   const path = diffBox.dataset.path, id = "f:" + path;
+  if (live) return openChat(id);
   if (sampler && N.has(id)) { diffBox.classList.remove("on"); openAsk(id); askChange(id); return; }
   diffPrompt.hidden = !diffPrompt.hidden;
   if (diffPrompt.hidden) return;
@@ -892,6 +930,134 @@ async function codeContext(id, budget) {
 }
 async function askChange(id) { send("What changed in this box in the selected changes, why does it look like it changed, and what could it affect?", "Explain this change", await changeContext(id)); }
 
+// Only a document served by the local Atlas process has a chat endpoint.
+const live = D.live && location.protocol === "http:" && location.hostname === "127.0.0.1";
+const chat = document.getElementById("chat"), chatOpen = document.getElementById("chatOpen");
+const chatLog = document.getElementById("chatLog"), chatForm = document.getElementById("chatForm");
+const chatInput = document.getElementById("chatInput"), chatSend = document.getElementById("chatSend");
+const starter = document.getElementById("starter");
+let chatId, scope = D.root, pending;
+function updateScope() {
+  const name = N.get(scope)?.path || N.get(scope)?.name || scope.slice(2);
+  const selected = picked();
+  const range = cur?.lane === "comparison" ? comparison.s : selected.length === 1 ? selected[0].sh : selected.length ? selected.length + " commits" : "Full map";
+  document.getElementById("chatScope").textContent = range + " · " + name;
+  starter.textContent = cur && (scope === D.root || chg?.has(scope) || !N.has(scope)) ? "Explain these changes" : "Explain this part of the map";
+}
+function openChat(id) {
+  scope = id;
+  updateScope();
+  chat.hidden = false;
+  chatInput.focus();
+}
+function selectionContext() {
+  const file = scope.startsWith("f:") ? scope.slice(2) : null;
+  const info = [D.name, "Mapped revision: " + (D.revision || "working tree")];
+  if (comparison) info.push(comparison.s, comparison.title, comparison.description, comparison.url, comparison.base + ".." + comparison.head);
+  info.push("Selection: " + (file || pathOf(scope)));
+  const changes = [], patches = [];
+  let budget = 40000;
+  for (const c of picked()) {
+    changes.push(c === comparison ? "Net comparison" : c.h + " " + c.s);
+    for (const f of c.files) {
+      if (scope !== D.root && !(file ? file === f.p : chains.get(f.n)?.includes(scope))) continue;
+      changes.push(`${f.st} ${f.p} +${f.add} -${f.del}`);
+      const patch = H.patches?.[c.h]?.[f.p];
+      if (patch && budget > 0) {
+        patches.push(patch.slice(0, budget) + (patch.length > budget ? "\n[truncated]" : ""));
+        budget -= patch.length;
+      }
+    }
+  }
+  return [info.filter(Boolean).join("\n").slice(0, 5000), changes.join("\n").slice(0, 12000),
+    patches.join("\n").slice(0, 41000), N.has(scope) ? context(scope).slice(0, 30000) : ""].join("\n\n");
+}
+async function askCodex(question) {
+  if (!question || pending) return;
+  const turn = pending = new AbortController();
+  const q = document.createElement("p"), answer = document.createElement("p");
+  q.className = "q"; q.textContent = question;
+  answer.textContent = "Thinking…";
+  starter.hidden = true;
+  chatSend.textContent = "Stop";
+  chatLog.append(q, answer);
+  chatLog.scrollTop = chatLog.scrollHeight;
+  try {
+    const response = await fetch("ask", {
+      method: "POST", signal: turn.signal, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat: chatId, question, context: selectionContext() })
+    });
+    if (!response.ok) throw new Error(await response.text() || "Could not send this question.");
+    let buffer = "", started = false;
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("Codex disconnected. Please try again.");
+      const lines = (buffer + value).split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (event.fresh) {
+          if (q.previousElementSibling !== starter) {
+            const note = document.createElement("p");
+            note.textContent = "New Codex thread · Earlier messages are no longer in context.";
+            q.before(note);
+          }
+          continue;
+        }
+        if (event.error) throw new Error(event.error);
+        if (event.done) return;
+        const follow = chatLog.scrollHeight - chatLog.scrollTop - chatLog.clientHeight < 60;
+        if (!started) { answer.textContent = ""; started = true; }
+        answer.append(event.text);
+        if (follow) chatLog.scrollTop = chatLog.scrollHeight;
+      }
+    }
+  } catch (error) {
+    answer.classList.add("error");
+    answer.textContent = turn.signal.aborted ? "Stopped." : error instanceof TypeError ?
+      "Atlas is offline. Run $atlas again to reconnect." : error.message;
+    if (pending === turn && !chatInput.value && !turn.signal.aborted) chatInput.value = question;
+  } finally {
+    if (pending === turn) { pending = null; chatSend.textContent = "Send"; chatInput.focus(); }
+  }
+}
+if (live) {
+  chatId = crypto.randomUUID();
+  chatOpen.hidden = false;
+  chatOpen.onclick = () => openChat(sel && N.has(sel) ? sel : D.root);
+  document.getElementById("chatClose").onclick = () => { chat.hidden = true; };
+  function release() {
+    pending?.abort();
+    pending = null;
+    fetch("close", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat: chatId }) }).catch(() => {});
+  }
+  addEventListener("pagehide", release);
+  document.getElementById("chatNew").onclick = () => {
+    release();
+    chatId = crypto.randomUUID();
+    chatLog.replaceChildren(starter);
+    starter.hidden = false;
+    chatSend.textContent = "Send";
+    chatInput.value = "";
+    chatInput.focus();
+  };
+  starter.onclick = () => askCodex(starter.textContent);
+  chatForm.onsubmit = (ev) => {
+    ev.preventDefault();
+    if (pending) { pending.abort(); return; }
+    const q = chatInput.value.trim();
+    if (q) { chatInput.value = ""; askCodex(q); }
+  };
+  chatInput.onkeydown = (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault();
+      if (!pending) chatForm.requestSubmit();
+    }
+  };
+}
+
 // Right-click: ask Claude about a box (when the page may call Claude), or copy a prompt for Claude Code.
 const menu = document.getElementById("menu"), ask = document.getElementById("ask"), askLog = document.getElementById("askLog");
 let sampler = null, askId = null, history = [], ctrl = null;
@@ -930,7 +1096,14 @@ const PRESETS = [
 function openMenu(id, x, y) {
   const btn = (label, act) => `<button type="button" role="menuitem" data-act="${act}">${label}</button>`;
   const changed = chg?.has(id), isFile = N.get(id).kind === "file";
-  menu.innerHTML = `<div class="h">${esc(N.get(id).name)}</div>` + (changed && isFile ? btn("Show the diff", "diff") : "") + (changed && sampler ? btn("Explain this change", "chg") : "") + (changed ? btn("Tour these changes", "tour") : "") + (sampler ? PRESETS.map((p, i) => btn(p[0], "p" + i)).join("") + btn("Ask a question…", "ask") : "") + btn(D.codex ? "Copy for Codex" : "Copy for Claude Code", "copy");
+  menu.innerHTML = `<div class="h">${esc(N.get(id).name)}</div>` +
+    (changed && isFile ? btn("Show the diff", "diff") : "") +
+    (live ? btn("Ask Codex…", "ask") : "") +
+    (changed && (sampler || live) ? btn("Explain this change", "chg") : "") +
+    (changed ? btn("Tour these changes", "tour") : "") +
+    (sampler || live ? PRESETS.map((p, i) => btn(p[0], "p" + i)).join("") : "") +
+    (sampler ? btn("Ask a question…", "ask") : "") +
+    (live ? "" : btn(D.codex ? "Copy for Codex" : "Copy for Claude Code", "copy"));
   menu.dataset.id = id; menu.classList.add("on");
   menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + "px"; menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + "px";
   menu.querySelector("button")?.focus();
@@ -950,6 +1123,13 @@ menu.addEventListener("click", async (ev) => {
     return;
   }
   if (act === "diff") { showDiff(N.get(id).path); return; }
+  if (live) {
+    openChat(id);
+    if (act === "tour") askCodex("Walk me through the selected changes in this part of the map, in dependency order.");
+    if (act === "chg") askCodex("Explain this change and its effect on the rest of the repository.");
+    if (act.startsWith("p")) askCodex(PRESETS[+act.slice(1)][1]);
+    return;
+  }
   if (act === "tour") {
     const cs = picked(), a = cs[0], b = cs[cs.length - 1];
     const range = a === comparison ? a.sh : a.ra ? a.ra + ".." + b.rb : a === b ? a.sh : a.sh + "^.." + b.sh;
@@ -995,7 +1175,7 @@ async function send(q, shown, extra = "") {
 }
 document.getElementById("askF").addEventListener("submit", (ev) => { ev.preventDefault(); const i = document.getElementById("askI"); const q = i.value.trim(); if (q) { i.value = ""; send(q); } });
 document.getElementById("askX").onclick = () => { ctrl?.abort(); ask.classList.remove("on"); };
-addEventListener("keydown", (ev) => { if (ev.key === "Escape") { hideMenu(); if (diffBox.classList.contains("on")) { if (diffPrompt.hidden) diffBox.classList.remove("on"); else diffPrompt.hidden = true; } else if (cur && !sel) setSpan(null); } });
+addEventListener("keydown", (ev) => { if (ev.key === "Escape") { hideMenu(); if (!chat.hidden) { chat.hidden = true; return; } if (diffBox.classList.contains("on")) { if (diffPrompt.hidden) diffBox.classList.remove("on"); else diffPrompt.hidden = true; } else if (cur && !sel) setSpan(null); } });
 
 (async () => {
   pos = await layout();

@@ -52,7 +52,7 @@ the diffs and your prompts on the Claude row, but never your local folder path. 
 
 ## Codex
 
-Use Git and Node.js 20 or newer. From the root of your Atlas clone, link the skill once on macOS or Linux:
+Use Git, Node.js 20 or newer and a signed-in Codex CLI with [App Server](https://developers.openai.com/codex/app-server/) support. From the root of your Atlas clone, link the skill once on macOS or Linux.
 
 ```sh
 mkdir -p "$HOME/.agents/skills"
@@ -71,8 +71,17 @@ $atlas Compare this branch with main.
 Codex reads request metadata using your existing access and builds a local page. The title and a short description
 appear in a collapsible card. **Full map** clears the highlights without closing your boxes. Select the PR or MR
 button to restore the net comparison, or click one commit on the timeline. **Open changes** expands the affected
-groups. **File diffs** opens a patch directly. In a patch, **Ask Codex** opens an editable question with the file,
-revision and patch. Copy it into Codex to get an answer. The page sends no questions or code to a service.
+groups. **File diffs** opens a patch directly.
+
+**Ask Codex** opens chat beside the map or patch. Right-click any box to ask about it. Press Enter to send,
+Shift+Enter for a new line, or **Stop** to interrupt a reply. Answers stream into the panel. The same tab keeps
+the conversation as you move between boxes and commits. **New chat** resets it.
+
+Atlas serves one map on a private loopback URL. Keep the link private. Asking a question or choosing a preset
+sends the question, map selection, request metadata and relevant patch excerpts through your Codex CLI.
+Codex runs in a temporary read-only thread and can inspect the local repository. This uses your existing
+Codex login and may count towards your usage. Each tab has its own thread, which expires after 30 minutes
+of inactivity. The server shuts down after two hours without a page load or question. Ctrl+C stops it sooner.
 
 To rebuild manually with an existing model, pass local Git revisions. For a branch comparison use the merge base:
 
@@ -80,9 +89,10 @@ To rebuild manually with an existing model, pass local Git revisions. For a bran
 node "$HOME/.agents/skills/atlas/build.mjs" .atlas/model.json --codex \
   --base "$(git merge-base main HEAD)" --head HEAD --label "Branch changes" \
   --title "Update checkout" --description "Move totals into the order service." \
-  --out .atlas/branch/atlas.html --summary
+  --out .atlas/branch/atlas.html --summary --serve
 ```
 
+- Open the printed loopback link for live chat. Omit `--serve` for an offline-only build. The saved HTML always works offline and offers **Prepare prompt** for manual use. It contains no chat session or server address.
 - `--repo` selects the Git root when the model lives elsewhere. `--url` adds a link to the original request.
 - `--head` maps all tracked paths at that commit, including dotfiles and extensionless files. Model exclusions still apply. Unsupported formats, symlinks and files above 2 MiB get path entries. The checkout stays untouched. Without either revision flag, Atlas scans the working tree as usual.
 - `--base` compares exact endpoints, defaulting the head to HEAD. The timeline shows up to 100 first-parent commits in the range (`--commits N`). The comparison always uses the full Git diff.
@@ -150,10 +160,13 @@ A repo you cloned that ships its own `.atlas/model.json` is left alone until you
 the opt-in marker lives in `.git`, which a clone never copies. Neither the hooks nor the builder run code from the repo;
 they call `git` without a shell and read files as text.
 
-**What leaves your machine.** Only what `/atlas` publishes, as a private Claude artifact that only you can open until
-you share it:
-the map, the code *Ask Claude* reads (secret-looking values masked), the diffs, and your prompts on the Claude row. Never
-your local folder path. Leave out the code with `--no-source` or `"source": false`, the diffs with `--no-diffs`, and the
+**Codex.** The [local chat](#codex) sends questions and selected context through your configured Codex provider.
+Codex can read repository files to answer questions. `--no-diffs` omits embedded patches from the map.
+For a standalone export without a chat connection, omit `--serve`.
+
+**Claude Code.** By default `/atlas` publishes a private Claude artifact that only you can open until you share it.
+It includes the map, the code *Ask Claude* reads (secret-looking values masked), diffs and prompts on the Claude row.
+It omits your local folder path. Leave out the code with `--no-source` or `"source": false`, the diffs with `--no-diffs`, and the
 history with `--no-history`. To publish nothing at all, use `/atlas local` or `"publish": false`.
 
 **Reporting a security problem.** Please don't open a public issue. Use
