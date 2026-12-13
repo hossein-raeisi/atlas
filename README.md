@@ -2,7 +2,7 @@
 
 **See a codebase as boxes you open in place, and see what changed.**
 
-Atlas is a Claude Code plugin. Run `/atlas` in a repo. Claude reads the code and groups it by what it *does*,
+Use [`$atlas` in Codex](#codex) or `/atlas` in Claude Code. The agent reads the repository and groups files by what they *do*,
 then a builder adds the facts (real imports, database tables, outside services, git history). The result is a
 single interactive page: the app as one box, which opens into frontend / backend / database, then meaningful
 groups, then files.
@@ -49,6 +49,45 @@ Claude artifact (`/atlas` does this for you); anywhere else, "Copy for Claude Co
 **Keep it local.** `/atlas` publishes the page as a private Claude artifact. The published copy holds the code for Ask,
 the diffs and your prompts on the Claude row, but never your local folder path. To keep everything on your machine, run
 `/atlas local` or set `"publish": false` in `.atlas/model.json`: you get the path to `atlas.html` instead.
+
+## Codex
+
+Use Git and Node.js 20 or newer. From the root of your Atlas clone, link the skill once on macOS or Linux:
+
+```sh
+mkdir -p "$HOME/.agents/skills"
+ln -s "$PWD/skills/atlas" "$HOME/.agents/skills/atlas"
+```
+
+Start a new Codex session in any project and try one of these prompts:
+
+```text
+$atlas Map this repository.
+$atlas Show https://github.com/owner/project/pull/42 on the full map.
+$atlas Map https://gitlab.example.com/group/project/-/merge_requests/42.
+$atlas Compare this branch with main.
+```
+
+Codex reads request metadata using your existing access and builds a local page. The title and a short description
+appear in a collapsible card. **Full map** clears the highlights without closing your boxes. Select the PR or MR
+button to restore the net comparison, or click one commit on the timeline. **Open changes** expands the affected
+groups. **File diffs** opens a patch directly. In a patch, **Ask Codex** opens an editable question with the file,
+revision and patch. Copy it into Codex to get an answer. The page sends no questions or code to a service.
+
+To rebuild manually with an existing model, pass local Git revisions. For a branch comparison use the merge base:
+
+```sh
+node "$HOME/.agents/skills/atlas/build.mjs" .atlas/model.json --codex \
+  --base "$(git merge-base main HEAD)" --head HEAD --label "Branch changes" \
+  --title "Update checkout" --description "Move totals into the order service." \
+  --out .atlas/branch/atlas.html --summary
+```
+
+- `--repo` selects the Git root when the model lives elsewhere. `--url` adds a link to the original request.
+- `--head` maps all tracked paths at that commit, including dotfiles and extensionless files. Model exclusions still apply. Unsupported formats, symlinks and files above 2 MiB get path entries. The checkout stays untouched. Without either revision flag, Atlas scans the working tree as usual.
+- `--base` compares exact endpoints, defaulting the head to HEAD. The timeline shows up to 100 first-parent commits in the range (`--commits N`). The comparison always uses the full Git diff.
+- **Keep comparison HTML private.** It embeds patches for the net change and individual commits, including later reverted edits. Use `--no-diffs` to omit them. The default patch limits are 30,000 characters per file and three million overall. Binary files have no line counts.
+- `--codex` skips source bundles, prompt history, hook activation and publishing. The first build caches checksum-verified ELK.js 0.9.3 and its license from jsDelivr under the user cache directory. Open the resulting HTML directly in a browser, including offline.
 
 ## Install
 
