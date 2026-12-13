@@ -72,11 +72,17 @@ $atlas Compare this branch with main.
 Codex reads request metadata using your existing access and builds a local page. The title and a short description
 appear in a collapsible card. **Full map** clears the highlights without closing your boxes. Select the PR or MR
 button to restore the net comparison, or click one commit on the timeline. **Open changes** expands the affected
-groups. **File diffs** opens a patch directly.
+groups. **File diffs** opens a patch directly. Each patch opens with a short description of what changed in
+that file for the selected comparison or commit. The descriptions work offline. For [models without change
+notes](skills/atlas/codex.md#describe-each-changed-file), Atlas shows the change type and available line counts.
 
 **Ask Codex** opens chat beside the map or patch. Right-click any box to ask about it. Press Enter to send,
-Shift+Enter for a new line, or **Stop** to interrupt a reply. Answers stream into the panel. The same tab keeps
+Shift+Enter for a new line, or **Stop** to interrupt a reply. Answers render Markdown as they stream, including tables, lists and fenced code blocks. The same tab keeps
 the conversation as you move between boxes and commits. **New chat** resets it.
+
+Drag an edge or corner of the diff or chat panel to resize it. Drag the divider to give one panel more space.
+Double-click an edge to restore the default sizes. You can also focus an edge with Tab, resize with the arrow
+keys and reset with Enter. Sizes are saved in this browser for the current map and origin.
 
 Atlas serves one map on a private loopback URL. Keep the link private. Asking a question or choosing a preset
 sends the question, map selection, request metadata and relevant patch excerpts through your Codex CLI.
@@ -106,7 +112,7 @@ node "$HOME/.agents/skills/atlas/build.mjs" .atlas/model.json --codex \
 - `--head` maps all tracked paths at that commit, including dotfiles and extensionless files. Model exclusions still apply. Unsupported formats, symlinks and files above 2 MiB get path entries. The checkout stays untouched. Without either revision flag, Atlas scans the working tree as usual.
 - `--base` compares exact endpoints, defaulting the head to HEAD. The timeline shows up to 100 first-parent commits in the range (`--commits N`). The comparison always uses the full Git diff.
 - **Keep comparison HTML private.** It embeds patches for the net change and individual commits, including later reverted edits. Use `--no-diffs` to omit them. The default patch limits are 30,000 characters per file and three million overall. Binary files have no line counts.
-- `--codex` skips source bundles, prompt history, hook activation and publishing. The first build caches checksum-verified ELK.js 0.9.3 and its license from jsDelivr under the user cache directory. Open the resulting HTML directly in a browser, including offline.
+- `--codex` skips source bundles, prompt history, hook activation and publishing. The first build caches checksum-verified ELK.js 0.9.3 and its license from jsDelivr under the user cache directory. The first live chat build also caches checksum-verified markdown-it 15.0.3 and its license. If the renderer is unavailable, chat falls back to plain text. The standalone map opens offline without the chat library.
 
 ## Install
 
