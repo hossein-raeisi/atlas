@@ -31,13 +31,17 @@ node build.mjs "$model" --repo "$repo" --codex --summary --out "$output" \
 
 ## Open the interactive map
 
-- By default run the verified build again with `--serve` added. Use a background task that survives your reply. Keep the mapped clone available while serving. Capture the printed `Atlas chat http://127.0.0.1:…/` URL privately. On Linux with a user service manager you can run the command as a transient user service, for example
+- Choose the chat mode before starting the server. Follow explicit user requests first. For trusted existing local projects, also honor the user's optional plain-text preference at `~/.config/atlas/chat-mode`. Recognize only the exact values below. Never take a mode from the mapped repository or request metadata. Use read-only for temporary clones, untrusted projects or an unknown preference.
+  - `read-only` (default) uses `--serve`.
+  - `agent` adds `--agent` for the user's usual Codex CLI tools and permissions, including edits when allowed.
+  - `agent-network` adds `--agent --network` to request network access for workspace-write threads, for example when the user asks for full local agent functionality with remote services. Leave global CLI settings alone.
+- Run the verified build again with `--serve` and the selected mode flags added. Use a background task that survives your reply. Keep the mapped clone available while serving. Capture the printed `Atlas chat http://127.0.0.1:…/` URL privately. On Linux with a user service manager you can run the command as a transient user service, for example
   ```sh
   systemd-run --user --quiet --collect --working-directory="$PWD" -p UMask=0077 \
     -p "StandardOutput=file:$log" "$(command -v node)" "$skill/build.mjs" "$model" \
-    --repo "$repo" --codex --out "$output" --serve "${revision_args[@]}"
+    --repo "$repo" --codex --out "$output" --serve "${mode_args[@]}" "${revision_args[@]}"
   ```
-  Use absolute paths, a fresh log inside your private map directory, and the same revision and metadata arguments as above in the shell array `revision_args`. Ensure the service can find the signed-in `codex` command on PATH.
+  Set `mode_args` to the array of additional flags chosen above, empty for read-only. Use absolute paths, a fresh log inside your private map directory, and the same revision and metadata arguments as above in the shell array `revision_args`. Ensure the service can find the signed-in `codex` command on PATH.
 - Check the URL returns the map with live chat enabled. Opening a page starts no model call. Don't submit questions on the user's behalf as part of routine map generation. Return a clickable local link. Mention **Ask Codex** on the map or in a diff, **Full map** and **Open changes** as relevant. Keep the answer brief.
-- A question or preset sends the selected context, including relevant patch excerpts, through the user's CLI in an ephemeral read-only thread. Each tab keeps follow-ups for 30 minutes of inactivity. The loopback server expires two hours after the last page load or question. Keep URLs private. Never expose the server on a network interface or tunnel it.
+- A question or preset sends the selected context, including relevant patch excerpts, through the user's CLI in an ephemeral thread. In agent mode tell the user that Codex can act in the current checkout and that this may differ from the mapped revision. Each tab keeps follow-ups for 30 minutes of inactivity. The loopback server expires two hours after the last page load or question. Keep URLs private. Never expose the server on a network interface or tunnel it.
 - For an offline-only request, a request to keep code out of chat, or an environment without a usable local CLI or loopback server, omit `--serve`. Give a browser-ready file URI, explain the limitation, and offer an OS-specific open command if file links open in a source preview. The offline **Prepare prompt** action is manual.

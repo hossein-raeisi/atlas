@@ -111,7 +111,7 @@
        {
         "id": "chat",
         "name": "Codex chat",
-        "summary": "Serve one map and stream read-only Codex answers",
+        "summary": "Serve one map, stream answers and handle approvals",
         "paths": [
          "skills/atlas/chat.mjs"
         ]
