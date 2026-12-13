@@ -6,6 +6,8 @@
 //   --share: the copy to publish. Leaves out the repo's local path (and with it the editor button).
 //
 // The repo is model.repo (relative to the model file), or the folder above .atlas/. The page goes beside the model.
+import { offlineViewer } from "./offline.mjs";
+import { resolveCommit, snapshot } from "./snapshot.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,7 +19,18 @@ const modelPath = args.find((a) => !a.startsWith("--"));
 if (!modelPath) { console.error("usage: node build.mjs <model.json> [--out file.html]"); process.exit(1); }
 const model = JSON.parse(fs.readFileSync(modelPath, "utf8"));
 const modelDir = path.dirname(path.resolve(modelPath));
-const repo = path.resolve(modelDir, (model.repo || "..").replace(/^~/, process.env.HOME));
+const argVal = (k) => { const i = args.indexOf(k); return i > -1 ? args[i + 1] : null; };
+const repo = argVal("--repo") ? path.resolve(argVal("--repo")) : path.resolve(modelDir, (model.repo || "..").replace(/^~/, process.env.HOME));
+const git = (a, input) => { const r = spawnSync("git", ["-C", repo, ...a], { input, maxBuffer: 1 << 30 }); return r.status === 0 ? r.stdout : null; };
+const codex = args.includes("--codex");
+for (const flag of ["--repo", "--base", "--head", "--label", "--title", "--description", "--url", "--out"]) {
+  if (args.includes(flag) && (!argVal(flag) || argVal(flag).startsWith("--"))) throw new Error("Missing value for " + flag);
+}
+const base = argVal("--base") && resolveCommit(git, argVal("--base"));
+const head = (base || argVal("--head")) && resolveCommit(git, argVal("--head") || "HEAD");
+if (argVal("--url") && !/^https?:\/\//i.test(argVal("--url"))) throw new Error("Expected an HTTP(S) request URL");
+if (base && args.includes("--no-history")) throw new Error("--base requires history");
+if (head && git(["rev-parse", "--show-prefix"])?.toString().trim()) throw new Error("Use --repo with the repository root");
 const outArg = args.indexOf("--out");
 const out = outArg > -1 ? path.resolve(args[outArg + 1]) : path.join(modelDir, "atlas.html");
 
@@ -33,7 +46,11 @@ const OUTPUT = ["dist", "build", "target", "out", ".next", "coverage", "__pycach
 const THIRD_PARTY = ["node_modules", "venv", ".venv", "site-packages", "vendor", "Pods", ".gradle", "testdata"];
 const exclude = (model.exclude || []).map(globRe);
 
-const listed = (() => {
+const langOf = (f) => (APEX_DIR[path.extname(f)] && !isApex(f) ? undefined : LANG[path.extname(f)]);
+const tree = head && snapshot(git, head, exclude, langOf);
+const read = (file) => tree ? tree.contents.get(file) || "" : fs.readFileSync(path.join(repo, file), "utf8");
+const manifestDir = (rel) => rel.slice(0, rel.lastIndexOf("/") + 1).replace(/\/$/, "");
+const listed = !tree && (() => {
   const r = spawnSync("git", ["-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxBuffer: 1 << 30 });
   return r.status === 0 ? r.stdout.toString().split("\0").filter((f) => f && fs.lstatSync(path.join(repo, f), { throwIfNoEntry: false })?.isFile()) : null;
 })();
@@ -42,8 +59,8 @@ const skipped = (rel) => rel.split("/").some((name, i, parts) => {
   const sub = parts.slice(0, i + 1).join("/");
   return name.startsWith(".") || (i < parts.length - 1 && SKIP.includes(name)) || exclude.some((r) => r.test(sub) || (i < parts.length - 1 && r.test(sub + "/")));
 });
-const repoFiles = listed ? listed.filter((f) => !skipped(f)).sort() : [];
-if (!listed) (function walk(dir) {
+const repoFiles = tree ? tree.files : listed ? listed.filter((f) => !skipped(f)).sort() : [];
+if (!tree && !listed) (function walk(dir) {
   for (const e of fs.readdirSync(path.join(repo, dir), { withFileTypes: true })) {
     const rel = dir ? `${dir}/${e.name}` : e.name;
     if (e.name.startsWith(".") || SKIP.includes(e.name) || exclude.some((r) => r.test(rel) || r.test(rel + "/"))) continue;
@@ -53,10 +70,9 @@ if (!listed) (function walk(dir) {
 
 // 1. Files
 const packageJsons = repoFiles.filter((f) => path.basename(f) === "package.json");
-const files = repoFiles.filter((rel) => { const name = path.basename(rel); return exts.includes(path.extname(name)) && !name.endsWith(".d.ts") && (!APEX_DIR[path.extname(name)] || isApex(rel)); });
+const files = tree ? repoFiles : repoFiles.filter((rel) => { const name = path.basename(rel); return exts.includes(path.extname(name)) && !name.endsWith(".d.ts") && (!APEX_DIR[path.extname(name)] || isApex(rel)); });
 const fileSet = new Set(files);
-const src = new Map(files.map((f) => [f, fs.readFileSync(path.join(repo, f), "utf8")]));
-const langOf = (f) => (APEX_DIR[path.extname(f)] && !isApex(f) ? undefined : LANG[path.extname(f)]);
+const src = new Map(files.map((f) => [f, read(f)]));
 
 // 2. Nodes from the model tree; leaf groups own files by glob (first match in tree order wins)
 const nodes = new Map();
@@ -76,12 +92,22 @@ for (const f of files) {
   if (rule) owner.set(f, rule.id); else unowned.push(f);
 }
 
+// An existing model can predate a new folder. Keep those tracked files reachable
+// while still reporting them for the agent to group on its next pass.
+if (tree && unowned.length) {
+  let id = "atlas-unassigned";
+  while (nodes.has(id)) id += "-";
+  nodes.set(id, { id, parent: model.root.id, name: "Other files", kind: "group", depth: 1,
+    summary: "Tracked paths without a matching model rule" });
+  for (const file of unowned) owner.set(file, id);
+}
+
 // 3. Imports, per language. Each returns { local: [file], external: [package-ish name] }.
 // JS/TS: relative paths, then the "paths" aliases and "baseUrl" of the file's nearest tsconfig.json (or jsconfig.json) and the configs
 // it extends, so each app in a monorepo resolves through its own (default "@/" -> repo root), then workspace packages.
 // An alias key ending in "*" matches a prefix, any other key only itself; the longest key wins.
 // Comments are stripped outside strings only: path keys such as "@app/*" hold "/*".
-const readJsonc = (rel) => JSON.parse(fs.readFileSync(path.join(repo, rel), "utf8").replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, str) => str ?? "").replace(/,(\s*[}\]])/g, "$1"));
+const readJsonc = (rel) => JSON.parse(read(rel).replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m, str) => str ?? "").replace(/,(\s*[}\]])/g, "$1"));
 // As tsc reads them: baseUrl is relative to the config that sets it, paths to baseUrl or else to the config that sets them.
 function tsOptions(rel, seen = new Set()) {
   if (seen.has(rel)) return null;
@@ -117,7 +143,7 @@ function tsconfigFor(dir) {
 // Salesforce DX: each package directory in sfdx-project.json is one Apex namespace (force-app, 2gp-packages/<name>, …).
 let sfdxDirs = [];
 try {
-  sfdxDirs = JSON.parse(fs.readFileSync(path.join(repo, "sfdx-project.json"), "utf8")).packageDirectories.map((d) => String(d.path).replace(/^\.\//, "").replace(/\/+$/, "").replace(/^\.$/, "")).sort((a, b) => b.length - a.length);
+  sfdxDirs = JSON.parse(read("sfdx-project.json")).packageDirectories.map((d) => String(d.path).replace(/^\.\//, "").replace(/\/+$/, "").replace(/^\.$/, "")).sort((a, b) => b.length - a.length);
 } catch {}
 const sfdxRootOf = (f) => sfdxDirs.find((d) => !d || f.startsWith(d + "/")) ?? (f.match(/^(?:(.*?)\/)?main\/default\//) || [])[1] ?? "";
 const pickRoot = (list, f) => list && (list.find((x) => x.root === sfdxRootOf(f)) || list[0]).f;
@@ -248,17 +274,11 @@ function pyImports(f, text) {
 // `pub use x::*` is followed two levels. `mod` lines make no arrow: they say "contains", not "uses". Not read:
 // #[path], modules made by macros, and a [lib] or [[bin]] with its own name or path.
 const rsCrates = [];
-if (files.some((f) => langOf(f) === "rs")) (function find(dir) {
-  for (const e of fs.readdirSync(path.join(repo, dir), { withFileTypes: true })) {
-    const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.name.startsWith(".") || SKIP.includes(e.name) || exclude.some((r) => r.test(rel) || r.test(rel + "/"))) continue;
-    if (e.isDirectory()) find(rel);
-    else if (e.name === "Cargo.toml") {
-      const m = fs.readFileSync(path.join(repo, rel), "utf8").match(/^\[package\][^[]*?^name\s*=\s*"([^"]+)"/m);
-      if (m) rsCrates.push({ dir, name: m[1].replace(/-/g, "_") });
-    }
-  }
-})("");
+if (files.some((f) => langOf(f) === "rs")) for (const rel of repoFiles) {
+  if (path.posix.basename(rel) !== "Cargo.toml") continue;
+  const m = read(rel).match(/^\[package\][^[]*?^name\s*=\s*"([^"]+)"/m);
+  if (m) rsCrates.push({ dir: manifestDir(rel), name: m[1].replace(/-/g, "_") });
+}
 rsCrates.sort((a, b) => b.dir.length - a.dir.length);
 const rsCrateOf = (f) => rsCrates.find((c) => !c.dir || f.startsWith(c.dir + "/"));
 const rsNames = new Set(rsCrates.map((c) => c.name));
@@ -354,14 +374,11 @@ function cppImports(f, text) {
 // its own package whose top-level names it uses. Methods aren't indexed: they're reached through values, not names.
 const goFiles = files.filter((f) => langOf(f) === "go");
 const goMods = []; // { mod, dir }
-if (goFiles.length) (function walk(dir) {
-  for (const e of fs.readdirSync(path.join(repo, dir), { withFileTypes: true })) {
-    const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (e.name.startsWith(".") || SKIP.includes(e.name) || exclude.some((r) => r.test(rel) || r.test(rel + "/"))) continue;
-    if (e.isDirectory()) walk(rel);
-    else if (e.name === "go.mod") { const m = fs.readFileSync(path.join(repo, rel), "utf8").match(/^module\s+"?([^\s"]+)"?/m); if (m) goMods.push({ mod: m[1], dir }); }
-  }
-})("");
+if (goFiles.length) for (const rel of repoFiles) {
+  if (path.posix.basename(rel) !== "go.mod") continue;
+  const m = read(rel).match(/^module\s+"?([^\s"]+)"?/m);
+  if (m) goMods.push({ mod: m[1], dir: manifestDir(rel) });
+}
 const goCode = (text) => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|`[^`]*`|'(?:\\.|[^'\\\n])*'/g, " ");
 function goNames(code) { // top-level funcs, types, vars and consts, including those in ( … ) blocks
   const names = new Set(), add = (list) => list.split(",").map((x) => x.trim()).forEach((x) => x && x !== "_" && names.add(x));
@@ -482,7 +499,7 @@ function sqlTables(f, text) {
 }
 for (const f of files) if (langOf(f) === "js" || langOf(f) === "py") sqlTables(f, src.get(f));
 for (const f of schemaFiles.sort()) {
-  const text = fs.readFileSync(path.join(repo, f), "utf8");
+  const text = read(f);
   if (f.endsWith(".sql")) sqlTables(f, text);
   if (f.endsWith(".prisma")) for (const m of text.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)) {
     const cols = [], refs = [];
@@ -678,7 +695,7 @@ for (const [g, list] of byGroup) {
   const names = fileNames(list);
   for (const f of list.sort()) {
     const text = src.get(f);
-    nodes.set(fid(f), { id: fid(f), parent: g, name: names.get(f), summary: noteFor(f) || summaryOf(f, text), kind: "file", path: f, lines: text.split("\n").length, depth: nodes.get(g).depth + 1 });
+    nodes.set(fid(f), { id: fid(f), parent: g, name: names.get(f), summary: noteFor(f) || summaryOf(f, text), kind: "file", path: f, lines: tree && !tree.contents.has(f) ? null : text.split("\n").length, depth: nodes.get(g).depth + 1 });
   }
   if (pre) nodes.get(g).paths = [pre];
 }
@@ -718,14 +735,20 @@ for (const x of externals) if (!usedExternal.has(x.id)) warnings.push(`outside s
 
 // 6b. History: the last N commits (first parent), each change placed on the map, arrows that appeared or went away,
 // and the diffs in a side file the page loads only when asked. Off with --no-history; --commits N, --since DATE.
-const argVal = (k) => { const i = args.indexOf(k); return i > -1 ? args[i + 1] : null; };
-const git = (a, input) => { const r = spawnSync("git", ["-C", repo, ...a], { input, maxBuffer: 1 << 30 }); return r.status === 0 ? r.stdout : null; };
 let history = null;
 const diffs = {};
 if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   const n = +(argVal("--commits") || 100), since = argVal("--since");
-  const log = git(["log", "--first-parent", "--diff-merges=first-parent", "-M", `-n${n}`, ...(since ? [`--since=${since}`] : []), "--format=%x1e%H%x1f%h%x1f%an%x1f%aI%x1f%s", "--numstat", "--summary"]).toString();
-  const placeOf = (p) => (owner.has(p) ? fid(p) : (leafRules.find((r) => r.res.some((re) => re.test(p))) || {}).id || null);
+  const range = base ? [base + ".." + head] : head ? [head] : [];
+  const log = git(["-c", "core.quotePath=false", "log", "--first-parent", "--diff-merges=first-parent", "-M",
+    `-n${n}`, ...(since ? [`--since=${since}`] : []), "--format=%x1e%H%x1f%h%x1f%an%x1f%aI%x1f%s",
+    "--numstat", "--summary", ...range, "--"]);
+  if (!log) throw new Error("Cannot read Git history for this comparison");
+  const placeOf = (p) => {
+    if (owner.has(p)) return fid(p);
+    if (tree && exclude.some((r) => r.test(p))) return null;
+    return leafRules.find((r) => r.res.some((re) => re.test(p)))?.id || null;
+  };
   // Fill c.files from `--numstat --summary` lines; changes outside the map only count.
   const readChanges = (c, rest) => {
     const created = new Set(), deleted = new Set();
@@ -738,13 +761,14 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
       const br = p.match(/^(.*)\{(.*) => (.*)\}(.*)$/), plain = p.match(/^(.+) => (.+)$/);
       if (br) { from = (br[1] + br[2] + br[4]).replace(/\/\//g, "/"); p = (br[1] + br[3] + br[4]).replace(/\/\//g, "/"); }
       else if (plain) { from = plain[1]; p = plain[2]; }
+      if (tree && exclude.some((r) => r.test(p) || (from && r.test(from)))) { c.out++; continue; }
       const node = placeOf(p) || (from && placeOf(from));
       if (!node) { c.out++; continue; }
       c.files.push({ p, n: node, add: +m[1] || 0, del: +m[2] || 0, st: created.has(p) ? "A" : deleted.has(p) ? "D" : from ? "R" : "M", ...(from ? { from } : {}) });
     }
   };
   const commits = [];
-  for (const rec of log.split("\x1e").slice(1)) {
+  for (const rec of log.toString().split("\x1e").slice(1)) {
     const [head, ...rest] = rec.split("\n");
     const [h, sh, a, d, subj] = head.split("\x1f");
     const c = { h, sh, a, d, s: subj, files: [], out: 0, edges: { add: [], del: [] } };
@@ -753,13 +777,23 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
     commits.push(c);
   }
   commits.reverse(); // oldest first, left to right
+  // A range is a single net diff. Adding per-commit counts double-counts edits later undone.
+  let comparison;
+  if (base) {
+    const diff = git(["-c", "core.quotePath=false", "diff", "--numstat", "--summary", "-M", base, head, "--"]);
+    if (!diff) throw new Error("Cannot compare the requested revisions");
+    comparison = { h: "comparison", sh: base.slice(0, 7) + ".." + head.slice(0, 7), s: argVal("--label") || "Changes",
+      title: argVal("--title"), description: argVal("--description"), url: argVal("--url"),
+      base, head, files: [], out: 0, edges: { add: [], del: [] } };
+    readChanges(comparison, diff.toString().split("\n"));
+  }
   // Claude turns, recorded by the plugin's hook: each is a pair of working-tree snapshots kept under refs/atlas/turns/.
   // The log lives inside .git (never committed), since it holds what the person asked.
   // Turned off ("turns": false in the model, or `git config atlas.turns false`): turns already recorded aren't shown.
   const turnsOff = model.turns === false || git(["config", "--type=bool", "atlas.turns"])?.toString().trim() === "false";
   const turns = [];
   const turnLog = path.resolve(repo, git(["rev-parse", "--git-path", "atlas/turns.jsonl"])?.toString().trim() || ".git/atlas/turns.jsonl");
-  if (!turnsOff && fs.existsSync(turnLog)) {
+  if (!head && !codex && !turnsOff && fs.existsSync(turnLog)) {
     const sinceT = since ? Date.parse(since) : 0;
     const recs = fs.readFileSync(turnLog, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } })
       .filter((r) => r && r.a && r.b && Date.parse(r.t) >= sinceT).slice(-(+(argVal("--turns") || 200)));
@@ -772,7 +806,7 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
       if (c.files.length || c.out) turns.push(c);
     }
   }
-  const all = [...commits, ...turns];
+  const all = [...commits, ...turns, ...(comparison ? [comparison] : [])];
   // arrows before/after, for changed code files only, read in one batch through git cat-file
   const want = [];
   for (const c of all) for (const f of c.files) if (langOf(f.p)) { want.push(`${c.head}:${f.p}`, `${c.base}:${f.from || f.p}`); }
@@ -796,15 +830,20 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
     for (const t of after) if (!before.has(t) && t !== me) c.edges.add.push([me, t]);
     for (const t of before) if (!after.has(t) && t !== me) c.edges.del.push([me, t]);
   }
-  // diffs, one git show per commit, capped per file and overall; kept out of the page
+  // Cap patch data per file and overall. Prioritize the net comparison over individual commits.
   let total = 0; const CAP_FILE = 30000, CAP_ALL = +(argVal("--diff-cap") || 3e6);
-  if (!args.includes("--no-diffs")) for (const c of [...turns].reverse().concat([...commits].reverse())) {
-    if (total > CAP_ALL || !c.files.length) continue;
-    const out_ = git(c.turn ? ["diff", "--no-color", "-U3", "-M", c.base, c.head] : ["show", "--format=", "--no-color", "-U3", "-M", "--diff-merges=first-parent", c.h]); if (!out_) continue;
-    const onMap = new Set(c.files.map((f) => f.p)), per = {};
+  if ((!codex || base) && !args.includes("--no-diffs")) for (const c of [...all].reverse()) {
+    if (total >= CAP_ALL || !c.files.length) continue;
+    const opts = ["--no-color", "--no-ext-diff", "--no-textconv", "-U3", "-M"];
+    const out_ = git(["-c", "core.quotePath=false", ...(c.turn || c === comparison
+      ? ["diff", ...opts, c.base, c.head, "--"] : ["show", "--format=", ...opts, "--diff-merges=first-parent", c.h, "--"])]);
+    if (!out_) continue;
+    const onMap = new Set(c.files.map((f) => f.p)), per = Object.create(null);
     for (const chunk of out_.toString().split(/^(?=diff --git )/m)) {
       const m = chunk.match(/^diff --git a\/(.+?) b\/(.+)$/m); if (!m || !onMap.has(m[2])) continue;
-      const body = chunk.length > CAP_FILE ? chunk.slice(0, CAP_FILE) + "\n… (cut)" : chunk;
+      const limit = Math.min(CAP_FILE, CAP_ALL - total);
+      if (limit <= 0) break;
+      const body = chunk.length > limit ? chunk.slice(0, limit) + "\n… (cut)" : chunk;
       per[m[2]] = body; total += body.length;
       const f = c.files.find((x) => x.p === m[2]), hl = body.match(/^@@ -\d+(?:,\d+)? \+(\d+)/m); if (f && hl) f.line = +hl[1];
     }
@@ -813,8 +852,8 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   // The diff card's editor link: "editorUrl" in the model, {path} = absolute file path, {line} = first changed line.
   // "" (or false) hides the button. The absolute repo path goes in the page only when the template uses it.
   // --share builds the copy that gets published: no editor link, so no local path in it.
-  const editorUrl = args.includes("--share") || model.editorUrl === false ? "" : typeof model.editorUrl === "string" ? model.editorUrl : "vscode://file/{path}:{line}";
-  history = { editorUrl, ...(editorUrl.includes("{path}") ? { repoPath: repo } : {}), diffs: Object.keys(diffs).length ? "diffs.json" : null, commits, turns };
+  const editorUrl = head || codex || args.includes("--share") || model.editorUrl === false ? "" : typeof model.editorUrl === "string" ? model.editorUrl : "vscode://file/{path}:{line}";
+  history = { editorUrl, ...(editorUrl.includes("{path}") ? { repoPath: repo } : {}), diffs: Object.keys(diffs).length ? "diffs.json" : null, commits, turns, comparison };
 }
 
 // 6c. Source for "Ask Claude": a side file the page loads on the first question, then sends only the code under the
@@ -847,7 +886,7 @@ function outline(f, text) {
   return text.split("\n").filter((l) => re.test(l) && l.trim().length > 2).slice(0, 40).map((l) => l.replace(/\s+$/, "").slice(0, 160)).join("\n");
 }
 let source = null;
-if (!args.includes("--no-source") && model.source !== false) {
+if (!codex && !head && !args.includes("--no-source") && model.source !== false) {
   const FILE_KB = 100, TOTAL = (+(argVal("--source-kb")) || 3072) * 1024;
   const deg = new Map();
   for (const e of fileEdges.values()) for (const x of [e.s, e.t]) if (x.startsWith("f:")) deg.set(x.slice(2), (deg.get(x.slice(2)) || 0) + e.w);
@@ -864,24 +903,30 @@ if (!args.includes("--no-source") && model.source !== false) {
 
 // 7. The page, and an index of file -> group for tools that map changes onto the map.
 const data = {
-  name: model.name, theme: model.theme, generated: new Date().toISOString().slice(0, 10),
-  root: model.root.id, open: model.open || [], history, source: source ? "source.json" : null,
+  name: model.name, codex: codex || undefined, theme: model.theme, generated: new Date().toISOString().slice(0, 10),
+  root: model.root.id, open: model.open || [], overview: model.overview, history, source: source ? "source.json" : null,
   nodes: [...nodes.values()],
   edges: [...fileEdges.values()].map((e) => ({ s: e.s, t: e.t, w: e.w, l: [...e.labels] })),
 };
-const tpl = fs.readFileSync(path.join(here, "viewer.html"), "utf8");
+const patchData = history?.diffs && JSON.stringify(diffs, (k, v) => typeof v === "string" ? redact(v) : v);
+if (patchData && (base || codex)) {
+  history.patches = JSON.parse(patchData);
+  history.diffs = null;
+}
+let tpl = fs.readFileSync(path.join(here, "viewer.html"), "utf8");
+if (codex) tpl = await offlineViewer(tpl);
 fs.mkdirSync(path.dirname(out), { recursive: true });
-fs.writeFileSync(out, tpl.replace("/*__TITLE__*/", () => `${model.name} atlas`).replace("/*__DATA__*/null", () => JSON.stringify(data).replace(/</g, "\\u003c")));
+fs.writeFileSync(out, tpl.replace("/*__TITLE__*/", () => `${String(model.name).replaceAll("<", "&lt;")} atlas`).replace("/*__DATA__*/null", () => JSON.stringify(data).replace(/</g, "\\u003c")));
 // Opt this clone in to the turn hook. The marker lives in .git, which a clone never copies, so a repo that ships its
 // own .atlas/model.json isn't recorded or rebuilt until someone here builds it on purpose. The hook's rebuilds set
 // ATLAS_HOOK and don't count.
-if (!process.env.ATLAS_HOOK) {
+if (!head && !codex && !process.env.ATLAS_HOOK) {
   const mark = git(["rev-parse", "--git-path", "atlas/enabled"])?.toString().trim();
   if (mark) try { const f = path.resolve(repo, mark); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, path.resolve(modelPath) + "\n"); } catch {}
 }
-if (history?.diffs) fs.writeFileSync(path.join(path.dirname(out), "diffs.json"), JSON.stringify(diffs, (k, v) => (typeof v === "string" ? redact(v) : v)));
+if (history?.diffs) fs.writeFileSync(path.join(path.dirname(out), "diffs.json"), patchData);
 if (source) fs.writeFileSync(path.join(path.dirname(out), "source.json"), JSON.stringify(source.files));
-else fs.rmSync(path.join(path.dirname(out), "source.json"), { force: true });
+else if (!head && !codex) fs.rmSync(path.join(path.dirname(out), "source.json"), { force: true });
 fs.writeFileSync(path.join(path.dirname(out), "index.json"), JSON.stringify(Object.fromEntries([...owner].sort()), null, 0));
 const bare = [...owner.keys()].filter((f) => !nodes.get(fid(f)).summary);
 const langs = {};
@@ -889,12 +934,16 @@ for (const f of files) {
   const lang = langOf(f) || "other";
   langs[lang] = (langs[lang] || 0) + 1;
 }
-console.log(`${files.length} files (${tables.size ? tables.size + " tables, " : ""}${Object.entries(langs).map(([k, v]) => `${v} ${k}`).join(", ")}), ${owner.size} placed, ${unowned.length} unplaced, ${data.edges.length} edges -> ${out}`);
+console.log(`${files.length} files (${tables.size ? tables.size + " tables, " : ""}${Object.entries(langs).map(([k, v]) => `${v} ${k}`).join(", ")}), ${files.length - unowned.length} placed, ${unowned.length} unplaced, ${data.edges.length} edges -> ${out}`);
 if (unowned.length) console.log("unplaced:\n  " + unowned.join("\n  "));
 if (bare.length) console.log(`no summary (add to "notes"): ${bare.length}\n  ` + bare.join("\n  "));
 if (warnings.length) console.log("warnings:\n  " + warnings.join("\n  "));
-if (history) { const ch = history.commits; console.log(`history: ${ch.length} commits${ch.length ? ` (${ch[0].d.slice(0, 10)} → ${ch[ch.length - 1].d.slice(0, 10)})` : ""}, ${ch.reduce((a, c) => a + c.files.length, 0)} file changes on the map, ${ch.reduce((a, c) => a + c.edges.add.length + c.edges.del.length, 0)} arrow changes, ${history.turns.length} agent turns, diffs ${history.diffs ? Math.round(fs.statSync(path.join(path.dirname(out), "diffs.json")).size / 1024) + " KB" : "off"}`); }
+if (history) { const ch = history.commits; console.log(`history: ${ch.length} commits${ch.length ? ` (${ch[0].d.slice(0, 10)} → ${ch[ch.length - 1].d.slice(0, 10)})` : ""}, ${ch.reduce((a, c) => a + c.files.length, 0)} file changes on the map, ${ch.reduce((a, c) => a + c.edges.add.length + c.edges.del.length, 0)} arrow changes, ${history.turns.length} agent turns, diffs ${patchData ? Math.round(Buffer.byteLength(patchData) / 1024) + " KB" : "off"}`); }
 console.log(source ? `source for Ask: ${source.full} files in full, ${source.outl} as outlines, ${source.kb} KB${masked ? `, ${masked} secret-looking values masked` : ""}` : "source for Ask: off");
+if (history?.comparison) {
+  const { s, files, out } = history.comparison;
+  console.log(`${s}: ${files.length} files on the map, ${out} off, +${files.reduce((n,f) => n + f.add, 0)} -${files.reduce((n,f) => n + f.del, 0)}`);
+}
 if (args.includes("--summary")) {
   // connections between groups (files rolled up), strongest first: the check that the grouping tells a true story
   const g = (id) => { let n = nodes.get(id); while (n.kind === "file") n = nodes.get(n.parent); return n.id; };

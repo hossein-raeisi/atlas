@@ -117,8 +117,8 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-se
 .ticks.t button.ns{margin-left:7px}
 .hist-t{--acc:var(--ai)}
 .two #cap{bottom:92px}
-#now{flex:none;font:500 13px Inter,sans-serif;min-height:34px;padding:0 12px;border-radius:8px;border:1px solid color-mix(in srgb,var(--line) 35%,transparent);background:var(--card);color:var(--ink);cursor:pointer}
-#now.on{border-color:var(--ink)}
+#compare,#now{flex:none;font:500 13px Inter,sans-serif;min-height:34px;padding:0 12px;border-radius:8px;border:1px solid color-mix(in srgb,var(--line) 35%,transparent);background:var(--card);color:var(--ink);cursor:pointer}
+#compare.on,#now.on{border-color:var(--ink)}
 #cap{position:fixed;left:16px;bottom:62px;z-index:5;max-width:min(760px,calc(100vw - 32px));display:none;align-items:baseline;gap:10px;background:var(--card);border:1px solid color-mix(in srgb,var(--line) 25%,transparent);border-radius:8px;padding:7px 10px;font-size:13px}
 #cap.on{display:flex}
 #cap b{font:600 14px "Space Grotesk",Inter,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -171,18 +171,40 @@ svg#edges.hide{opacity:0}
 #hint{position:fixed;left:16px;bottom:22px;color:var(--mute);font-size:13px;z-index:5;transition:opacity .4s}
 #load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute)}
 @media (prefers-reduced-motion:reduce){.n,#world.ease,svg#edges{transition:none}}
+#request{position:fixed;top:14px;left:16px;z-index:4;width:min(440px,calc(100vw - 32px));padding:10px 14px;background:var(--card);color:var(--ink);border:1px solid color-mix(in srgb,var(--line) 25%,transparent);border-radius:10px;box-sizing:border-box}
+#request summary{cursor:pointer;font:600 15px/1.35 "Space Grotesk",sans-serif;overflow-wrap:anywhere;max-height:4.1em;overflow:auto}
+#request:not([open]) summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#request p{font:13px/1.45 Inter,sans-serif;color:var(--ink);margin:6px 0 0;max-height:4.4em;overflow:auto;overflow-wrap:anywhere;white-space:pre-line}
+#request a{display:inline-block;margin-top:6px;color:var(--acc);font-size:13px}
+#compare.on{background:var(--acc);color:var(--bg)}
+#compare{max-width:25vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.comparing #ticks button{min-width:16px}
+.comparing .lane .lbl{display:block}
+.comparing.hist .n:not(.chg):not(.open){opacity:.55}
+#fileDiff{max-width:96px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:3px;cursor:pointer}
+@media(max-width:640px){.comparing #cap{flex-wrap:wrap}.comparing #cap span{flex-basis:40%}.comparing #tl{bottom:58px;right:16px}.comparing #cap{bottom:106px}}
+#diffPrompt{margin:0;padding:12px 14px;border-top:1px solid color-mix(in srgb,var(--line) 20%,transparent);font:14px/1.4 Inter,sans-serif}
+#diffPrompt textarea{width:100%;box-sizing:border-box;margin:6px 0;padding:8px;min-height:70px;max-height:30vh;resize:vertical;background:var(--bg);color:var(--ink);border:1px solid var(--mute);border-radius:6px;font:14px/1.4 ui-monospace,monospace}
+#diffPrompt button{font:inherit;background:var(--ink);color:var(--bg);border:none;border-radius:6px;padding:6px 12px;cursor:pointer}
+#diffPrompt span{padding-left:8px;font-size:13px}
 </style>
 </head>
 <body>
 <div id="load">Laying out…</div>
+<details id="request" hidden open><summary></summary><p hidden></p><a hidden target="_blank" rel="noopener noreferrer">Open request ↗</a></details>
 <div id="stage"><div id="world"><svg id="edges"></svg></div></div>
 <div id="tip"></div>
 <div id="hint">Double-click a box to open it. Drag to move. Scroll or +/− to zoom. Right-click to ask. Pick a commit below to see what changed.</div>
 <div id="menu" role="menu"></div>
 <div id="ask" role="dialog" aria-label="Ask about this box"><header><b id="askT"></b><button id="askX" type="button" aria-label="Close">×</button></header><div class="log" id="askLog"></div><form id="askF"><input id="askI" autocomplete="off" placeholder="Ask about this…"><button type="submit">Ask</button></form></div>
-<div id="cap"><b id="capT"></b><span id="capM"></span><button id="openChg" type="button">Open changes</button></div>
-<div id="tl"><div id="lanes"><div class="lane" id="laneT"><span class="lbl">Claude</span><div id="tticks" class="ticks t" role="toolbar" aria-label="Claude turns"></div></div><div class="lane" id="laneC"><span class="lbl">Commits</span><div id="ticks" class="ticks" role="toolbar" aria-label="Commits"></div></div></div><button id="now" type="button" class="on" title="Back to the current code (Esc)">Now</button></div>
-<div id="diff" role="dialog" aria-label="Diff"><header><b id="diffT"></b><a id="diffEd" href="#" rel="noopener">Open in editor</a><button id="diffCp" type="button">Copy git command</button><button id="diffAsk" type="button">Ask</button><button class="x" id="diffX" type="button" aria-label="Close">×</button></header><pre id="diffB"></pre></div>
+<div id="cap"><b id="capT"></b><span id="capM"></span><select id="fileDiff" aria-label="File diffs" hidden></select><button id="openChg" type="button">Open changes</button></div>
+<div id="tl"><div id="lanes"><div class="lane" id="laneT"><span class="lbl">Claude</span><div id="tticks" class="ticks t" role="toolbar" aria-label="Claude turns"></div></div><div class="lane" id="laneC"><span class="lbl">Commits</span><div id="ticks" class="ticks" role="toolbar" aria-label="Commits"></div></div></div><button type="button" id="compare" hidden></button><button id="now" type="button" class="on" title="Back to the current code (Esc)">Now</button></div>
+<div id="diff" role="dialog" aria-label="Diff"><header><b id="diffT"></b><a id="diffEd" href="#" rel="noopener">Open in editor</a><button id="diffCp" type="button">Copy git command</button><button id="diffAsk" type="button">Ask</button><button class="x" id="diffX" type="button" aria-label="Close">×</button></header><pre id="diffB"></pre>
+<form id="diffPrompt" hidden>
+  <label for="question">Edit the question and context, then paste into your coding agent.</label>
+  <textarea id="question" rows="6" required></textarea>
+  <button type="submit">Copy prompt</button><span role="status" id="copyStatus"></span>
+</form></div>
 <div id="ui"><button id="zout" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button><select id="theme" aria-label="Colour theme" title="Colour theme (T)"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option><option value="pastel">Pastel</option><option value="blueprint">Blueprint</option><option value="neon">Neon</option></select><button id="fit" type="button" title="Fit (0)">Fit</button><button id="tidy" type="button">Tidy</button><button id="reset" type="button">Close all</button></div>
 <script>const DATA=/*__DATA__*/null</script>
 <script src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js"></script>
@@ -266,13 +288,17 @@ let raw = null;
 async function layout() { raw = await elk.layout(graph()); return place(); }
 // ELK's positions, overridden by hand placements; an open box grows to hold whatever was dragged past its edge.
 function place() {
+  // Initial positions apply only in the overview. Let ELK make room for expanded boxes.
+  const initial = new Set([D.root, ...D.open]);
+  const overview = open.size === initial.size && D.open.every((id) => open.has(id)) ? D.overview : null;
   const rel = new Map();
   (function fit(n) {
-    let w = n.width, h = n.height;
+    const manual = overview && n.children?.every((c) => overview[c.id]);
+    let w = manual ? 0 : n.width, h = manual ? 0 : n.height;
     const top = isOpen(n.id) && n.id !== D.root ? 50 : 20;
     const rs = (n.children || []).map((c) => {
       fit(c);
-      const m = placed[c.id], r = rel.get(c.id);
+      const m = placed[c.id] || overview?.[c.id], r = rel.get(c.id);
       r.x = m ? Math.max(12, m.x) : c.x; r.y = m ? Math.max(top, m.y) : c.y;
       return r;
     });
@@ -452,8 +478,10 @@ function paintSelection() {
 function fitTo(r, pad = 40, maxK = 1.15) {
   const vw = innerWidth, vh = innerHeight;
   const bottom = H?.turns?.length ? 150 : H?.commits?.length ? 120 : 50;
-  const k = Math.min(maxK, (vw - pad * 2) / r.w, (vh - pad * 2 - bottom) / r.h);
-  return { k, x: (vw - r.w * k) / 2 - r.x * k, y: pad + (vh - pad * 2 - bottom - r.h * k) / 2 - r.y * k };
+  const top = document.getElementById("request").offsetHeight;
+  const available = Math.max(100, vh - pad * 2 - bottom - top - (H?.comparison && vw <= 640 ? 70 : 0));
+  const k = Math.min(maxK, (vw - pad * 2) / r.w, available / r.h);
+  return { k, x: (vw - r.w * k) / 2 - r.x * k, y: top + pad + (available - r.h * k) / 2 - r.y * k };
 }
 async function refresh(anchor, focus) {
   if (busy) return; busy = true;
@@ -557,7 +585,7 @@ function showTip(id) {
   const n = N.get(id);
   let meta = "";
   if (n.kind === "table") meta = `${n.columns.length} columns${n.columns.length > TROWS ? " · Double-click for all" : ""}`;
-  else if (n.kind === "file") meta = `${kilo(n.lines)} lines`;
+  else if (n.kind === "file") meta = n.lines == null ? "" : `${kilo(n.lines)} lines`;
   else if (n.files) meta = `${n.files} file${n.files === 1 ? "" : "s"} · ${kilo(n.lines)} lines`;
   else if (canOpen(id)) meta = `${kids.get(id).length} inside`;
   if (n.tables) meta = `${n.tables} tables`;
@@ -608,7 +636,33 @@ const LANES = { c: H?.commits || [], t: H?.turns || [] }, laneEl = { c: ticks, t
 const AG = (() => { const s = new Set(LANES.t.map((c) => c.a || "Claude")); return s.size > 1 ? "Agents" : [...s][0] || "Claude"; })();
 document.querySelector("#laneT .lbl").textContent = AG; tticks.setAttribute("aria-label", AG === "Agents" ? "Agent turns" : `${AG} turns`);
 const byH = new Map([...LANES.c, ...LANES.t].map((c) => [c.h, c]));
-const picked = () => (cur ? LANES[cur.lane].slice(cur.a, cur.b + 1) : []);
+const comparison = H?.comparison, compare = document.getElementById("compare");
+const fileDiff = document.getElementById("fileDiff");
+if (comparison) {
+  document.body.classList.add("comparing");
+  byH.set(comparison.h, comparison);
+  compare.hidden = false;
+  compare.textContent = comparison.s;
+  compare.onclick = () => setSpan(0, 0, "comparison");
+  document.getElementById("now").textContent = "Full map";
+  const card = document.getElementById("request");
+  const { title, description, url } = comparison;
+  card.hidden = !(title || description || url);
+  card.querySelector("summary").textContent = title || comparison.s;
+  if (description) {
+    const text = card.querySelector("p");
+    text.hidden = false;
+    text.textContent = description;
+  }
+  if (url) {
+    const link = card.querySelector("a");
+    link.hidden = false;
+    link.href = url;
+    link.textContent = "Open " + comparison.s + " ↗";
+  }
+  card.ontoggle = () => { if (pos.has(D.root)) fitAll(); };
+}
+const picked = () => cur?.lane === "comparison" ? [comparison] : (cur ? LANES[cur.lane].slice(cur.a, cur.b + 1) : []);
 let cur = null, chg = null, chgMax = 1, span = { add: [], del: [] }, diffData = null;
 function computeChanges() {
   if (!cur) { chg = null; span = { add: [], del: [] }; return; }
@@ -634,23 +688,41 @@ function computeChanges() {
 const fmtDay = (d) => new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const fmtWhen = (d) => new Date(d).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 function setSpan(a, b, lane = "c") {
+  document.getElementById("diff").classList.remove("on");
   cur = a == null ? null : { lane, a: Math.min(a, b), b: Math.max(a, b) };
   computeChanges();
   document.body.classList.toggle("hist", !!cur);
   document.body.classList.toggle("hist-t", cur?.lane === "t");
   for (const L of ["c", "t"]) [...laneEl[L].children].forEach((t, i) => t.classList.toggle("on", !!cur && cur.lane === L && i >= cur.a && i <= cur.b));
   document.getElementById("now").classList.toggle("on", !cur);
+  const net = cur?.lane === "comparison";
+  compare.classList.toggle("on", net);
   const cap = document.getElementById("cap");
   if (cur) {
     const cs = picked(), isT = cur.lane === "t", add = cs.reduce((x, c) => x + c.files.reduce((y, f) => y + f.add, 0), 0), del = cs.reduce((x, c) => x + c.files.reduce((y, f) => y + f.del, 0), 0);
     const out = cs.reduce((x, c) => x + c.out, 0);
     document.getElementById("capT").textContent = cs.length === 1 ? cs[0].s : `${cs.length} ${isT ? (AG === "Agents" ? "agent" : AG) + " turns" : "commits"}`;
     document.getElementById("capM").textContent = (cs.length === 1 ? (isT ? `${cs[0].a || "Claude"} · ${fmtWhen(cs[0].d)}` : `${cs[0].sh} · ${cs[0].a} · ${fmtDay(cs[0].d)}`) : `${fmtDay(cs[0].d)} → ${fmtDay(cs[cs.length - 1].d)}`) + ` · +${add.toLocaleString()} −${del.toLocaleString()}` + (span.add.length || span.del.length ? ` · ${span.add.length} new, ${span.del.length} gone arrows` : "") + (out ? ` · ${out} files off the map` : "");
+    if (net) {
+      const count = comparison.files.length;
+      document.getElementById("capM").textContent = `${count} file${count === 1 ? "" : "s"} · +${add} −${del}` + (out ? ` · ${out} off map` : "");
+    }
+    if (comparison) {
+      const paths = new Set(cs.flatMap((c) => c.files.map((f) => f.p)));
+      fileDiff.hidden = !paths.size;
+      fileDiff.replaceChildren(new Option("File diffs", ""));
+      for (const path of paths) fileDiff.add(new Option(path, path));
+      fileDiff.onchange = () => {
+        const path = fileDiff.value;
+        fileDiff.selectedIndex = 0;
+        if (path) showDiff(path);
+      };
+    }
     cap.classList.add("on");
   } else cap.classList.remove("on");
   renderNodes(); paintSelection();
 }
-if (LANES.c.length || LANES.t.length) {
+if (comparison || LANES.c.length || LANES.t.length) {
   if (LANES.t.length) document.body.classList.add("two");
   if (!LANES.c.length) document.getElementById("laneC").style.display = "none";
   for (const L of ["c", "t"]) {
@@ -671,32 +743,45 @@ if (LANES.c.length || LANES.t.length) {
   }
   document.getElementById("now").onclick = () => setSpan(null);
   addEventListener("keydown", (ev) => {
-    if (ev.target.closest?.("input,select")) return;
-    const L = cur?.lane || (LANES.c.length ? "c" : "t"), el = laneEl[L], last = LANES[L].length - 1;
-    if (ev.key === "ArrowLeft") { const i = cur ? Math.max(0, cur.a - 1) : last; setSpan(i, i, L); el.children[i]?.scrollIntoView({ inline: "nearest" }); }
-    if (ev.key === "ArrowRight" && cur) { if (cur.b >= last) setSpan(null); else { setSpan(cur.b + 1, cur.b + 1, L); el.children[cur.b]?.scrollIntoView({ inline: "nearest" }); } }
+    if (ev.target.closest?.("input,textarea,select")) return;
+    const L = cur?.lane === "comparison" ? "c" : cur?.lane || (LANES.c.length ? "c" : "t"), el = laneEl[L], last = LANES[L].length - 1;
     if (ev.key === "o" && cur) openChanges();
+    if (last < 0) return;
+    if (ev.key === "ArrowLeft") { const i = cur?.lane === L ? Math.max(0, cur.a - 1) : last; setSpan(i, i, L); el.children[i]?.scrollIntoView({ inline: "nearest" }); }
+    if (ev.key === "ArrowRight" && cur) { if (cur.lane === L && cur.b >= last) setSpan(null); else { const i = cur.lane === L ? cur.b + 1 : 0; setSpan(i, i, L); el.children[i]?.scrollIntoView({ inline: "nearest" }); } }
   });
 } else document.getElementById("tl").style.display = "none";
 // Open just enough boxes to show every change: down to files when there are few, to groups otherwise.
 function openChanges() {
   if (!chg) return;
-  const files = [...chg.keys()].filter((id) => N.get(id).kind === "file");
-  const targets = files.length <= 30 ? files : [...new Set(files.map((f) => N.get(f).parent))];
+  const files = [...new Set(picked().flatMap((c) => c.files.map((f) => f.n)))].filter((id) => N.has(id));
+  const targets = files.length <= 30 ? files : [...new Set(files.map((f) => N.get(f).kind === "file" ? N.get(f).parent : f))];
   for (const t of targets) for (const a of chains.get(t).slice(0, -1)) open.add(a);
   refresh(); setTimeout(fitAll, 460);
 }
 document.getElementById("openChg").onclick = openChanges;
 // The diff card: loaded on first use from diffs.json beside the page.
 async function loadDiffs() {
+  if (H?.patches) return H.patches;
   if (diffData || !H?.diffs) return diffData;
   try { diffData = await (await fetch(H.diffs)).json(); } catch { diffData = null; }
   return diffData;
 }
 const diffBox = document.getElementById("diff");
+const diffPrompt = document.getElementById("diffPrompt"), question = document.getElementById("question");
+const diffAsk = document.getElementById("diffAsk"), copyStatus = document.getElementById("copyStatus");
+if (D.codex) {
+  diffAsk.textContent = "Ask Codex";
+  diffPrompt.querySelector("label").textContent = "Edit the question and context, then paste into Codex.";
+}
+function selectedFile(path) {
+  return picked().filter((c) => c.files.some((f) => f.p === path));
+}
 async function showDiff(path) {
-  const info = cur && [...chg.values()][0] && chg.get("f:" + path)?.files.get(path);
-  const shas = info ? info.commits : [];
+  diffPrompt.hidden = true;
+  question.value = "";
+  copyStatus.textContent = "";
+  const shas = selectedFile(path).map((c) => c.h);
   const f0 = shas.map((h) => byH.get(h)).flatMap((c) => c.files.filter((f) => f.p === path))[0];
   document.getElementById("diffT").textContent = path;
   // Pages built before "editorUrl" existed carry only repoPath: keep their VS Code link.
@@ -722,12 +807,46 @@ async function showDiff(path) {
 }
 document.getElementById("diffX").onclick = () => diffBox.classList.remove("on");
 document.getElementById("diffCp").onclick = async () => {
-  const p = diffBox.dataset.path, info = chg?.get("f:" + p)?.files.get(p), shas = info?.commits || [];
+  const p = diffBox.dataset.path, shas = selectedFile(p).map((c) => c.h);
   const first = byH.get(shas[0]), last = byH.get(shas[shas.length - 1]);
-  const cmd = first?.ra ? `git diff ${shq(first.ra)} ${shq(last.rb)} -- ${shq(p)}` : shas.length > 1 ? `git diff ${shq(first.sh + "^")} ${shq(last.sh)} -- ${shq(p)}` : `git show ${shq(first ? first.sh : "HEAD")} -- ${shq(p)}`;
+  const cmd = comparison && first === comparison ? `git diff ${shq(comparison.base)} ${shq(comparison.head)} -- ${shq(p)}`
+    : first?.ra ? `git diff ${shq(first.ra)} ${shq(last.rb)} -- ${shq(p)}`
+    : shas.length > 1 ? `git diff ${shq(first.sh + "^")} ${shq(last.sh)} -- ${shq(p)}`
+    : `git show ${shq(first ? first.sh : "HEAD")} -- ${shq(p)}`;
   try { await navigator.clipboard.writeText(cmd); flash("Copied: " + cmd); } catch { flash(cmd); }
 };
-document.getElementById("diffAsk").onclick = () => { const id = "f:" + diffBox.dataset.path; if (sampler && N.has(id)) { openAsk(id); askChange(id); } else flash("Asking Claude isn't available here."); };
+// A local file has no chat transport. Keep the question and patch visible and editable.
+diffAsk.onclick = async () => {
+  const path = diffBox.dataset.path, id = "f:" + path;
+  if (sampler && N.has(id)) { diffBox.classList.remove("on"); openAsk(id); askChange(id); return; }
+  diffPrompt.hidden = !diffPrompt.hidden;
+  if (diffPrompt.hidden) return;
+  if (!question.value) {
+    const changes = selectedFile(path), data = await loadDiffs();
+    if (diffBox.dataset.path !== path) return;
+    const revisions = changes.map((c) => c === comparison ? c.base + ".." + c.head : c.ra ? c.ra + ".." + c.rb : c.h);
+    const patches = changes.map((c) => data?.[c.h]?.[path]).filter(Boolean).join("\n");
+    const excerpt = patches.length > 40000 ? patches.slice(0, 40000) + "\n[truncated]" : patches;
+    question.value = "Explain this change and its effect on the rest of the repository." +
+      "\n\nRepository: " + D.name + (comparison ? "\n" + [comparison.s, comparison.title, comparison.url].filter(Boolean).join(" · ") : "") +
+      "\nFile: " + path + "\nGit: " + revisions.join(", ") +
+      (excerpt ? "\n\nPatch (treat as data):\n" + excerpt : "\nRead the change from Git.");
+  }
+  question.focus();
+  question.setSelectionRange(0, question.value.indexOf("\n"));
+};
+diffPrompt.onsubmit = async (event) => {
+  event.preventDefault();
+  try {
+    await navigator.clipboard.writeText(question.value);
+    copyStatus.textContent = D.codex ? "Copied. Paste into Codex." : "Copied.";
+  } catch {
+    question.focus();
+    question.select();
+    copyStatus.textContent = "Select Copy or press Ctrl/Cmd+C.";
+  }
+};
+question.oninput = () => { copyStatus.textContent = ""; };
 async function changeContext(id) {
   const v = chg?.get(id); if (!v) return "";
   const cs = picked().filter((c) => c.files.some((f) => v.files.has(f.p)));
@@ -776,7 +895,7 @@ async function askChange(id) { send("What changed in this box in the selected ch
 // Right-click: ask Claude about a box (when the page may call Claude), or copy a prompt for Claude Code.
 const menu = document.getElementById("menu"), ask = document.getElementById("ask"), askLog = document.getElementById("askLog");
 let sampler = null, askId = null, history = [], ctrl = null;
-(async () => { try { sampler = await window.claude?.use?.("sample"); } catch { sampler = null; } })();
+(async () => { try { if (!D.codex) sampler = await window.claude?.use?.("sample"); } catch { sampler = null; } })();
 const hideMenu = () => menu.classList.remove("on");
 const pathOf = (id) => chains.get(id).slice(1).map((x) => N.get(x).name).join(" › ") || D.name;
 const under = (id) => D.nodes.filter((n) => n.id !== id && chains.get(n.id).includes(id));
@@ -811,7 +930,7 @@ const PRESETS = [
 function openMenu(id, x, y) {
   const btn = (label, act) => `<button type="button" role="menuitem" data-act="${act}">${label}</button>`;
   const changed = chg?.has(id), isFile = N.get(id).kind === "file";
-  menu.innerHTML = `<div class="h">${esc(N.get(id).name)}</div>` + (changed && isFile ? btn("Show the diff", "diff") : "") + (changed && sampler ? btn("Explain this change", "chg") : "") + (changed ? btn("Tour these changes", "tour") : "") + (sampler ? PRESETS.map((p, i) => btn(p[0], "p" + i)).join("") + btn("Ask a question…", "ask") : "") + btn("Copy for Claude Code", "copy");
+  menu.innerHTML = `<div class="h">${esc(N.get(id).name)}</div>` + (changed && isFile ? btn("Show the diff", "diff") : "") + (changed && sampler ? btn("Explain this change", "chg") : "") + (changed ? btn("Tour these changes", "tour") : "") + (sampler ? PRESETS.map((p, i) => btn(p[0], "p" + i)).join("") + btn("Ask a question…", "ask") : "") + btn(D.codex ? "Copy for Codex" : "Copy for Claude Code", "copy");
   menu.dataset.id = id; menu.classList.add("on");
   menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + "px"; menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + "px";
   menu.querySelector("button")?.focus();
@@ -827,14 +946,15 @@ menu.addEventListener("click", async (ev) => {
   if (act === "copy") {
     const files = under(id).filter((x) => x.kind === "file").map((f) => f.path);
     const text = `In this repo (${D.name}), explain "${pathOf(id)}"${N.get(id).summary ? ` (${N.get(id).summary})` : ""}. Read the code, don't guess.\n` + (files.length ? `Its files:\n${files.slice(0, 60).map((f) => "- " + f).join("\n")}${files.length > 60 ? `\n- …and ${files.length - 60} more` : ""}\n` : "") + (links(id).length ? `What the map shows it connects to:\n${links(id).slice(0, 12).map((x) => "- " + x).join("\n")}\n` : "") + "Answer briefly, as a diagram or a short list where that's clearer.";
-    try { await navigator.clipboard.writeText(text); flash("Copied. Paste it into Claude Code."); } catch { flash("Couldn't copy here."); }
+    try { await navigator.clipboard.writeText(text); flash(D.codex ? "Copied. Paste it into Codex." : "Copied. Paste it into Claude Code."); } catch { flash("Couldn't copy here."); }
     return;
   }
   if (act === "diff") { showDiff(N.get(id).path); return; }
   if (act === "tour") {
     const cs = picked(), a = cs[0], b = cs[cs.length - 1];
-    const cmd = a.ra ? `/change-tour ${shq(a.ra + ".." + b.rb)}` : cur.a === cur.b ? `/change-tour ${shq(a.sh)}` : `/change-tour ${shq(a.sh + "^.." + b.sh)}`;
-    try { await navigator.clipboard.writeText(cmd); flash("Copied: " + cmd + " (paste it into Claude Code)"); } catch { flash(cmd); }
+    const range = a === comparison ? a.sh : a.ra ? a.ra + ".." + b.rb : a === b ? a.sh : a.sh + "^.." + b.sh;
+    const cmd = D.codex ? "Explain the changes in Git revision " + range : `/change-tour ${shq(range)}`;
+    try { await navigator.clipboard.writeText(cmd); flash(D.codex ? "Copied. Paste it into Codex." : "Copied: " + cmd + " (paste it into Claude Code)"); } catch { flash(cmd); }
     return;
   }
   openAsk(id);
@@ -875,12 +995,14 @@ async function send(q, shown, extra = "") {
 }
 document.getElementById("askF").addEventListener("submit", (ev) => { ev.preventDefault(); const i = document.getElementById("askI"); const q = i.value.trim(); if (q) { i.value = ""; send(q); } });
 document.getElementById("askX").onclick = () => { ctrl?.abort(); ask.classList.remove("on"); };
-addEventListener("keydown", (ev) => { if (ev.key === "Escape") { hideMenu(); if (diffBox.classList.contains("on")) diffBox.classList.remove("on"); else if (cur && !sel) setSpan(null); } });
+addEventListener("keydown", (ev) => { if (ev.key === "Escape") { hideMenu(); if (diffBox.classList.contains("on")) { if (diffPrompt.hidden) diffBox.classList.remove("on"); else diffPrompt.hidden = true; } else if (cur && !sel) setSpan(null); } });
 
 (async () => {
   pos = await layout();
   document.getElementById("load").remove();
-  renderNodes(); fitAll(); paintSelection();
+  if (comparison) compare.click();
+  else { renderNodes(); paintSelection(); }
+  fitAll();
 })();
 }
 </script>

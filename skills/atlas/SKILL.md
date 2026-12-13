@@ -1,10 +1,13 @@
 ---
 name: atlas
-description: Map a codebase as nested boxes you open in place (the app, then frontend/backend/database, then meaningful groups, then files), with arrows and labelled gateways between them, published as a private interactive page. Use when the user types /atlas, lands in an unfamiliar repo and wants to "see" it, asks for an architecture map or diagram of a codebase, or wants the existing atlas refreshed after changes.
-argument-hint: "[repo path] [refresh]"
+description: Create or refresh a full, interactive repository map with expandable components, dependencies and Git history. Use for $atlas, /atlas, architecture maps, or visualizing a GitHub PR, GitLab MR or branch diff on the full codebase.
 ---
 
 # Atlas
+
+Run `/atlas [repo path] [refresh]` in Claude Code or `$atlas` with a repository, branch, PR or MR in Codex.
+
+**In Codex or for a PR/MR comparison**, read [codex.md](codex.md) first. Follow its local build and delivery steps instead of steps 4–6 below. Use the model guidance here. Keep the whole repository visible with the change highlighted.
 
 The person wants to *see* a codebase, not read about it. The page is a canvas of boxes. Double-click opens a
 box in place, arrows attach to the deepest open box, and arrows leaving an open box merge at a gateway dot on
