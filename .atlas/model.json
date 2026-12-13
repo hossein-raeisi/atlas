@@ -24,7 +24,7 @@
     "id": "reader",
     "kind": "actor",
     "name": "Map reader",
-    "summary": "Opens boxes, scrubs history, asks Claude"
+    "summary": "Opens boxes, scrubs history, asks questions"
    },
    {
     "id": "atlas",
@@ -36,7 +36,7 @@
       "id": "agent",
       "kind": "container",
       "name": "Agent wiring",
-      "summary": "How Claude Code and Pi load Atlas",
+      "summary": "How Codex, Claude Code and Pi load Atlas",
       "children": [
        {
         "id": "skill",
@@ -44,6 +44,7 @@
         "summary": "Instructions: survey, write model, build, publish",
         "paths": [
          "skills/atlas/SKILL.md",
+         "skills/atlas/codex.md",
          "skills/atlas/examples/**"
         ]
        },
@@ -52,7 +53,8 @@
         "name": "Plugin manifests",
         "summary": "Pi package manifest",
         "paths": [
-         "package.json"
+         "package.json",
+         ".claude-plugin/**"
         ]
        },
        {
@@ -77,7 +79,9 @@
         "name": "Map builder",
         "summary": "Model plus imports, history, tables into HTML",
         "paths": [
-         "skills/atlas/build.mjs"
+         "skills/atlas/build.mjs",
+         "skills/atlas/offline.mjs",
+         "skills/atlas/snapshot.mjs"
         ]
        },
        {
@@ -99,9 +103,17 @@
        {
         "id": "viewer",
         "name": "Viewer",
-        "summary": "Boxes, arrows, timeline, Ask Claude",
+        "summary": "Boxes, arrows, timeline and questions",
         "paths": [
          "skills/atlas/viewer.html"
+        ]
+       },
+       {
+        "id": "chat",
+        "name": "Codex chat",
+        "summary": "Serve one map, stream answers and handle approvals",
+        "paths": [
+         "skills/atlas/chat.mjs"
         ]
        }
       ]
@@ -154,7 +166,10 @@
       "summary": "README and changelog",
       "paths": [
        "README.md",
-       "CHANGELOG.md"
+       "CHANGELOG.md",
+       "CONTRIBUTING.md",
+       ".github/**",
+       ".atlas/model.json"
       ]
      }
     ]
@@ -256,6 +271,11 @@
    "from": "skills/atlas/build.mjs",
    "to": "skills/atlas/viewer.html",
    "label": "fills"
+  },
+  {
+   "from": "skills/atlas/viewer.html",
+   "to": "skills/atlas/chat.mjs",
+   "label": "local HTTP"
   },
   {
    "from": "tests",

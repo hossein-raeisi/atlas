@@ -2,7 +2,7 @@
 
 **See a codebase as boxes you open in place, and see what changed.**
 
-Atlas is a Claude Code plugin. Run `/atlas` in a repo. Claude reads the code and groups it by what it *does*,
+Use [`$atlas` in Codex](#codex) or `/atlas` in Claude Code. The agent reads the repository and groups files by what they *do*,
 then a builder adds the facts (real imports, database tables, outside services, git history). The result is a
 single interactive page: the app as one box, which opens into frontend / backend / database, then meaningful
 groups, then files.
@@ -13,7 +13,8 @@ groups, then files.
 
 **Drill down.** Double-click a box to open it in place. Arrows attach to the deepest open box, and arrows
 leaving an open box merge at a gateway dot on its border, labelled with how they talk (HTTPS, SQL, actions).
-Hover for one line about any box. Drag boxes wherever you like; Atlas remembers where you put them.
+Hover for one line about any box. Drag a top-level box anywhere on the canvas, even past the original edges.
+**Fit** includes moved boxes. **Tidy** clears manual positions. Positions persist in this browser for the same origin.
 
 **See the database.** The datastore holds the real tables: columns, primary and foreign keys, and arrows from
 the code that uses each table. Reads Drizzle, JPA `@Entity`, SQL `CREATE TABLE` and Prisma.
@@ -49,6 +50,63 @@ Claude artifact (`/atlas` does this for you); anywhere else, "Copy for Claude Co
 **Keep it local.** `/atlas` publishes the page as a private Claude artifact. The published copy holds the code for Ask,
 the diffs and your prompts on the Claude row, but never your local folder path. To keep everything on your machine, run
 `/atlas local` or set `"publish": false` in `.atlas/model.json`: you get the path to `atlas.html` instead.
+
+## Codex
+
+Use Git, Node.js 20 or newer and a signed-in Codex CLI with [App Server](https://developers.openai.com/codex/app-server/) support. From the root of your Atlas clone, link the skill once on macOS or Linux.
+
+```sh
+mkdir -p "$HOME/.agents/skills"
+ln -s "$PWD/skills/atlas" "$HOME/.agents/skills/atlas"
+```
+
+Start a new Codex session in any project and try one of these prompts:
+
+```text
+$atlas Map this repository.
+$atlas Show https://github.com/owner/project/pull/42 on the full map.
+$atlas Map https://gitlab.example.com/group/project/-/merge_requests/42.
+$atlas Compare this branch with main.
+```
+
+Codex reads request metadata using your existing access and builds a local page. The title and a short description
+appear in a collapsible card. **Full map** clears the highlights without closing your boxes. Select the PR or MR
+button to restore the net comparison, or click one commit on the timeline. **Open changes** expands the affected
+groups. **File diffs** opens a patch directly.
+
+**Ask Codex** opens chat beside the map or patch. Right-click any box to ask about it. Press Enter to send,
+Shift+Enter for a new line, or **Stop** to interrupt a reply. Answers stream into the panel. The same tab keeps
+the conversation as you move between boxes and commits. **New chat** resets it.
+
+Atlas serves one map on a private loopback URL. Keep the link private. Asking a question or choosing a preset
+sends the question, map selection, request metadata and relevant patch excerpts through your Codex CLI.
+Each tab starts a temporary thread with your local CLI. It uses your Codex login and may count towards your usage. A thread expires after 30 minutes
+of inactivity. The server shuts down after two hours without a page load or question. Ctrl+C stops it sooner.
+
+**Agent mode.** Ask `$atlas` for a map with Codex agent access in a trusted checkout. For example, try
+`$atlas Map this branch with agent mode and network access`. Codex can use local tools, authenticated CLIs,
+skills and configured MCP servers. Use **Ask Codex** to give it tasks. Command and file approvals appear
+in chat when requested by the CLI. The footer shows the effective sandbox after the thread starts.
+Each conversation is separate from the session that generated the map. It works in the **current checkout**,
+which can differ from the displayed revision. Rebuild the map to see new changes.
+
+To rebuild manually with an existing model, pass local Git revisions. For a branch comparison use the merge base.
+
+```sh
+node "$HOME/.agents/skills/atlas/build.mjs" .atlas/model.json --codex \
+  --base "$(git merge-base main HEAD)" --head HEAD --label "Branch changes" \
+  --title "Update checkout" --description "Move totals into the order service." \
+  --out .atlas/branch/atlas.html --summary --serve
+```
+
+- `--serve` alone with `--codex` keeps chat read-only. Add `--agent` to use the local CLI's permissions and tools. Add `--network` with `--agent` to request network access for workspace-write threads. Trust settings and managed policy still apply.
+- The skill reads an optional preference from `~/.config/atlas/chat-mode` for trusted local projects. Valid values are `read-only`, `agent`, and `agent-network`. An explicit request takes priority. Manual builds use the CLI flags.
+- Open the printed loopback link for live chat. Omit `--serve` for an offline-only build. The saved HTML always works offline and offers **Prepare prompt** for manual use. It contains no chat session or server address.
+- `--repo` selects the Git root when the model lives elsewhere. `--url` adds a link to the original request.
+- `--head` maps all tracked paths at that commit, including dotfiles and extensionless files. Model exclusions still apply. Unsupported formats, symlinks and files above 2 MiB get path entries. The checkout stays untouched. Without either revision flag, Atlas scans the working tree as usual.
+- `--base` compares exact endpoints, defaulting the head to HEAD. The timeline shows up to 100 first-parent commits in the range (`--commits N`). The comparison always uses the full Git diff.
+- **Keep comparison HTML private.** It embeds patches for the net change and individual commits, including later reverted edits. Use `--no-diffs` to omit them. The default patch limits are 30,000 characters per file and three million overall. Binary files have no line counts.
+- `--codex` skips source bundles, prompt history, hook activation and publishing. The first build caches checksum-verified ELK.js 0.9.3 and its license from jsDelivr under the user cache directory. Open the resulting HTML directly in a browser, including offline.
 
 ## Install
 
@@ -111,10 +169,15 @@ A repo you cloned that ships its own `.atlas/model.json` is left alone until you
 the opt-in marker lives in `.git`, which a clone never copies. Neither the hooks nor the builder run code from the repo;
 they call `git` without a shell and read files as text.
 
-**What leaves your machine.** Only what `/atlas` publishes, as a private Claude artifact that only you can open until
-you share it:
-the map, the code *Ask Claude* reads (secret-looking values masked), the diffs, and your prompts on the Claude row. Never
-your local folder path. Leave out the code with `--no-source` or `"source": false`, the diffs with `--no-diffs`, and the
+**Codex.** The [local chat](#codex) sends questions and selected context through your configured Codex provider.
+Agent mode can edit files, run commands and use connected services with your permissions. Anyone with the local
+link and access to your loopback server can submit tasks. Keep the link private and use agent mode only in trusted
+projects. `--no-diffs` omits embedded patches from the map. The CLI can still read local files.
+For a standalone export without a chat connection, omit `--serve`.
+
+**Claude Code.** By default `/atlas` publishes a private Claude artifact that only you can open until you share it.
+It includes the map, the code *Ask Claude* reads (secret-looking values masked), diffs and prompts on the Claude row.
+It omits your local folder path. Leave out the code with `--no-source` or `"source": false`, the diffs with `--no-diffs`, and the
 history with `--no-history`. To publish nothing at all, use `/atlas local` or `"publish": false`.
 
 **Reporting a security problem.** Please don't open a public issue. Use
