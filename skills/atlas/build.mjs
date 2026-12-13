@@ -6,7 +6,7 @@
 //   --share: the copy to publish. Leaves out the repo's local path (and with it the editor button).
 //
 // The repo is model.repo (relative to the model file), or the folder above .atlas/. The page goes beside the model.
-import { offlineViewer } from "./offline.mjs";
+import { offlineViewer, withChatMarkdown } from "./offline.mjs";
 import { resolveCommit, snapshot } from "./snapshot.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -769,7 +769,7 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
       if (tree && exclude.some((r) => r.test(p) || (from && r.test(from)))) { c.out++; continue; }
       const node = placeOf(p) || (from && placeOf(from));
       if (!node) { c.out++; continue; }
-      c.files.push({ p, n: node, add: +m[1] || 0, del: +m[2] || 0, st: created.has(p) ? "A" : deleted.has(p) ? "D" : from ? "R" : "M", ...(from ? { from } : {}) });
+      c.files.push({ p, n: node, add: +m[1] || 0, del: +m[2] || 0, st: created.has(p) ? "A" : deleted.has(p) ? "D" : from ? "R" : "M", ...(from ? { from } : {}), ...(m[1] === "-" ? { binary: true } : {}) });
     }
   };
   const commits = [];
@@ -878,6 +878,18 @@ function redact(t) {
   for (const re of SECRET_RES) t = t.replace(re, () => (masked++, "[secret removed]"));
   return t.replace(SECRET_KV, (m, k, q, v) => (/^(process\.env|import\.meta|\$\{)/.test(v) ? m : (masked++, `${k}${q}[secret removed]${q}`)));
 }
+// File purpose belongs to the map. A change note only describes one exact revision and path.
+if (history && model.changeNotes) {
+  for (const c of [...history.commits, history.comparison].filter(Boolean)) {
+    const key = c === history.comparison ? c.base + ".." + c.head : c.h;
+    const notes = model.changeNotes[key];
+    if (!notes) continue;
+    for (const f of c.files) {
+      const note = notes[f.p];
+      if (typeof note === "string" && note.trim()) f.change = redact(note.trim());
+    }
+  }
+}
 const DECL = {
   js: /^\s*(export\s+(default\s+)?)?(async\s+)?(function\*?|class|interface|type|enum|const|let)\s+[\w$]+|^\s*export\s+\{|^\s*(public|private|protected|static|async|get|set)?\s*[\w$]+\s*\([^)]*\)\s*[:{]/,
   jvm: /^\s*(@\w+|((public|private|protected|internal|static|final|abstract|open|data|override|suspend)\s+)*(class|interface|enum|record|object|fun|val|var|void|[A-Z][\w<>,\[\] ?]*)\s+\w+\s*[({=:<]?)/,
@@ -951,6 +963,12 @@ if (history?.comparison) {
   console.log(`${s}: ${files.length} files on the map, ${out} off, +${files.reduce((n,f) => n + f.add, 0)} -${files.reduce((n,f) => n + f.del, 0)}`);
 }
 if (args.includes("--summary")) {
+  if (history?.comparison) {
+    const files = history.comparison.files;
+    const commits = history.commits.flatMap((c) => c.files);
+    const coverage = (rows) => rows.filter((f) => f.change).length + "/" + rows.length;
+    console.log(`change notes: ${coverage(files)} comparison files, ${coverage(commits)} commit files`);
+  }
   // connections between groups (files rolled up), strongest first: the check that the grouping tells a true story
   const g = (id) => { let n = nodes.get(id); while (n.kind === "file") n = nodes.get(n.parent); return n.id; };
   const agg = new Map();
@@ -959,6 +977,8 @@ if (args.includes("--summary")) {
 }
 if (live) {
   const { serve } = await import("./chat.mjs");
+  try { tpl = await withChatMarkdown(tpl); }
+  catch (error) { console.warn("Atlas chat will use plain text:", error.message); }
   const { url, stop } = await serve(renderPage({ ...data, live: true, revision: head, agent, network }), repo, { agent, network });
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);

@@ -15,6 +15,23 @@ Use `git ls-tree -r --name-only <head>` and sample manifests, entry points and d
 
 Use an existing model as a starting point, preserving its deliberate exclusions. Keep the model and outputs in a dedicated private directory outside the checkout (for example under `~/.cache/atlas/maps/` with a unique directory per project and request). Use an explicit absolute `--repo`. Keep a system's containers visible initially by listing the root and system IDs in `open`. Optionally set `overview` to a map of node IDs to parent-relative `{"x":40,"y":70}` positions for a crowded initial layout.
 
+## Describe each changed file
+
+For a PR, MR or branch comparison, read the net patch and each displayed commit’s first-parent patch. Write one short plain-text sentence per changed file in the user’s language. Say what behavior, configuration or test changed. Avoid generic file descriptions, copied code, secrets and guesses. Keep the file’s usual purpose in `notes`.
+
+Store these sentences in `model.json` under `changeNotes`. Use the full resolved Git IDs in place of the placeholders below. Keys inside each revision are exact repository-relative paths, using the new path for a rename and the old path for a deletion.
+
+```json
+{
+  "changeNotes": {
+    "<base>..<head>": { "src/search.ts": "Limits results to active accounts and sorts them by name." },
+    "<commit>": { "src/search.ts": "Filters inactive accounts out of search results." }
+  }
+}
+```
+
+Check both coverage counts in the build summary. Cover every mapped comparison file and commit change. Reuse wording when the patches agree. If the evidence only supports a change type and counts, leave that entry out for the viewer’s fallback. Refresh notes when revisions change.
+
 ## Build and verify
 
 Use Node 20+, Git and the signed-in Codex CLI. Construct the argument list directly, passing each metadata value as one argument. Summarize the description in one or two short plain-text sentences in the user's language. Leave it out if unclear. Use the original title. For example, from the skill directory:
@@ -26,7 +43,7 @@ node build.mjs "$model" --repo "$repo" --codex --summary --out "$output" \
 ```
 
 - Use a short label such as `PR #42` or `MR !42`. Omit request metadata for plain Git comparisons. For a plain map omit the base, label and metadata.
-- The first Codex build downloads and verifies the public ELK layout library and its license. Subsequent builds use the cache. Comparison pages contain the selected diffs, including intermediate commits. Respect requests to omit code by using `--no-diffs`. No source bundle or prompt history is included.
+- The first Codex build downloads and verifies the public ELK layout library and its license. The first live chat build also downloads and verifies markdown-it and its license for local Markdown rendering. Subsequent builds use the cache. Comparison pages contain the selected diffs, including intermediate commits. Respect requests to omit code by using `--no-diffs`. No source bundle or prompt history is included.
 - Check the build summary and index against the tracked inventory. Repair grouping until no files are unplaced. Compare the net totals with `git diff --numstat -M <base> <head>`. Explain excluded files, binary changes, truncated patches or unavailable history that affect the result. The timeline defaults to 100 first-parent commits. The net comparison always covers the whole range.
 
 ## Open the interactive map

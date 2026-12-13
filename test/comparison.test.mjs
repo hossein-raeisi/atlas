@@ -120,3 +120,60 @@ test("a stale model keeps new paths visible in the head and the comparison", (t)
   assert.equal(data.nodes.find((n) => n.id === file.parent).name, "Other files");
   assert.ok(data.history.comparison.files.some((f) => f.n === file.id));
 });
+
+test("change notes follow exact paths and revisions even when patches are omitted", (t) => {
+  const { dir, base, head, render } = project(t);
+  const file = path.join(dir, "model.json");
+  const model = JSON.parse(fs.readFileSync(file));
+  model.notes = { "index.js": "Exports the current value." };
+  model.changeNotes = {
+    [base + ".." + head]: {
+      "index.js": "  Uses the shared value <n>.  ",
+      "obsolete.md": "Removes obsolete instructions.",
+      "build config.yml": "Renames the CI configuration.",
+      "private.txt": "excluded note",
+      "lib.js": "unchanged note",
+      "Dockerfile": "  ",
+    },
+    [head]: { "index.js": "Replaces the temporary export.", "notes.txt": "Removes temporary notes." },
+    [head + ".." + base]: { "index.js": "stale note" },
+  };
+  fs.writeFileSync(file, JSON.stringify(model));
+  const data = render("--base", base, "--no-diffs");
+  const { comparison, commits } = data.history;
+  const note = (c, path) => c.files.find((f) => f.p === path).change;
+  assert.equal(note(comparison, "index.js"), "Uses the shared value <n>.");
+  assert.equal(note(comparison, "obsolete.md"), "Removes obsolete instructions.");
+  assert.equal(note(comparison, "build config.yml"), "Renames the CI configuration.");
+  assert.equal(note(comparison, "Dockerfile"), undefined);
+  assert.equal(note(commits[0], "index.js"), undefined);
+  assert.equal(note(commits[1], "index.js"), "Replaces the temporary export.");
+  assert.equal(note(commits[1], "notes.txt"), "Removes temporary notes.");
+  assert.equal(data.nodes.find((n) => n.path === "index.js").summary, model.notes["index.js"]);
+  assert.doesNotMatch(JSON.stringify(data), /excluded note|unchanged note|stale note/);
+  assert.equal(note(render("--base", commits[0].h).history.comparison, "index.js"), undefined);
+});
+
+test("the diff card shows each commit’s note before its patch and falls back without patches", async () => {
+  const viewer = fs.readFileSync(new URL("../skills/atlas/viewer.html", import.meta.url), "utf8");
+  const body = { scrollTo() {} };
+  const changes = [
+    { h: "one", sh: "one", s: "First", files: [{ p: "a", change: "Adds <search>." }] },
+    { h: "two", sh: "two", s: "Second", files: [{ p: "a", change: "Limits the results." }] },
+  ];
+  const env = {
+    document: { getElementById: (id) => id === "diffB" ? body : { style: {} } },
+    diffBox: { dataset: {}, classList: { add() {} } }, diffPrompt: {}, question: {}, copyStatus: {},
+    cur: {}, H: {}, live: false, picked: () => changes,
+  };
+  const show = new Function(...Object.keys(env), "loadDiffs", `
+    ${viewer.match(/^const esc = .*$/m)[0]}
+    ${viewer.slice(viewer.indexOf("function selectedFile("), viewer.indexOf('document.getElementById("diffX").onclick'))}
+    return showDiff("a");
+  `);
+  await show(...Object.values(env), () => ({ one: { a: "+firstPatch" }, two: { a: "+secondPatch" } }));
+  assert.match(body.innerHTML, /Adds &lt;search&gt;\..*firstPatch.*Limits the results\..*secondPatch/s);
+  changes[1].files[0] = { p: "a", st: "R", from: "old", add: 1, del: 2 };
+  await show(...Object.values(env), () => null);
+  assert.match(body.innerHTML, /Adds &lt;search&gt;\..*Renamed from old.*1 line added, 2 lines removed/s);
+});
