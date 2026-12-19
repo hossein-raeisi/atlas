@@ -164,7 +164,7 @@ test("the diff card shows each commit’s note before its patch and falls back w
   const env = {
     document: { getElementById: (id) => id === "diffB" ? body : { style: {} } },
     diffBox: { dataset: {}, classList: { add() {} } }, diffPrompt: {}, question: {}, copyStatus: {},
-    cur: {}, H: {}, live: false, picked: () => changes,
+    cur: {}, H: {}, live: false, matchesView: () => true, picked: () => changes,
   };
   const show = new Function(...Object.keys(env), "loadDiffs", `
     ${viewer.match(/^const esc = .*$/m)[0]}

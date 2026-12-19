@@ -7,7 +7,7 @@ description: Create or refresh a full, interactive repository map with expandabl
 
 Run `/atlas [repo path] [refresh]` in Claude Code or `$atlas` with a repository, branch, PR or MR in Codex.
 
-**In Codex or for a PR/MR comparison**, read [codex.md](codex.md) first. Follow its local build and delivery steps instead of steps 4–6 below. In Codex serve the interactive map with the user’s selected chat mode from codex.md and keep the standalone HTML export. Use the model guidance here. Keep the whole repository visible with the change highlighted. For comparisons, follow the per-file `changeNotes` instructions in [codex.md](codex.md) so each diff opens with a short explanation.
+**In Codex or for a PR/MR comparison**, read [codex.md](codex.md) first. Follow its local build and delivery steps instead of steps 4–6 below. In Codex serve the interactive map with the user’s selected chat mode from codex.md and keep the standalone HTML export. Use the model guidance here. Keep the whole repository visible with the change highlighted. For comparisons, follow [codex.md](codex.md) to write per-file `changeNotes` and review the API and data changes. Cover contracts, data flow and semantics in `apiChanges` and `dataChanges` for the net diff and each displayed commit. Separate observed changes from possible downstream effects.
 
 The person wants to *see* a codebase, not read about it. The page is a canvas of boxes. Double-click opens a
 box in place, arrows attach to the deepest open box, and arrows leaving an open box merge at a gateway dot on
@@ -17,6 +17,7 @@ Files in this skill's folder (the base directory shown when this skill loads):
 - `build.mjs`: scans the repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, and Apex classes/triggers and Lightning Web
   Components for Salesforce DX), places every file in your groups, derives arrows
   from real imports, detects outside services, and writes `atlas.html` + `index.json` beside the model.
+- `contracts.mjs` and `review.mjs` compare OpenAPI, protobuf and SQL declarations and combine them with revision-specific analysis.
 - `chat.mjs`: the optional loopback server and Codex chat connection for `--codex --serve`.
 - `viewer.html`: the page. **Don't restyle or edit it** for a single repo.
 - `examples/shelf.json`: a complete model of a made-up Next.js app (website, admin, server, database,
