@@ -121,13 +121,19 @@ node "$HOME/.agents/skills/atlas/build.mjs" .atlas/model.json --codex \
 /plugin install atlas@atlas
 ```
 
-Then run `/atlas` in any repo (JS/TS, Java/Kotlin, Python, C/C++, Go, Rust, Salesforce Apex and LWC). Run it again later to refresh the map and history.
+Then run `/atlas` in any repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, Salesforce Apex and LWC). Run it again later to refresh the map and history.
 
 Installing the plugin also turns on the Claude row. Start a new session afterwards, because hooks load when a
 session starts. From then on, each turn that changes code in a repo with an atlas (`.atlas/model.json`) is
 recorded, and the local `atlas.html` rebuilds itself. Repos without an atlas are ignored, and so is a cloned repo
 that ships its own `.atlas/model.json`, until you run `/atlas` in it yourself. To update the published copy, run
 `/atlas` again.
+
+To stop recording turns, set `"turns": false` in `.atlas/model.json` (for everyone who uses the repo), or run
+`git config atlas.turns false` in one clone (add `--global` for every repo). Plugin updates keep the setting. The page
+then shows no turns and still rebuilds when HEAD moves. Turns already recorded stay in `.git` until you delete them:
+`rm .git/atlas/turns.jsonl` and
+`git for-each-ref --format='delete %(refname)' refs/atlas/turns | git update-ref --stdin`.
 
 **From a local clone.** Point Claude Code at the folder instead:
 
@@ -161,6 +167,21 @@ publishing, so you get the path to `.atlas/atlas.html`; "Ask Claude" in the page
 can paste into Pi. The extension runs the hook with Pi's own Node; set `ATLAS_NODE` to use another one. Don't also
 link `skills/atlas` into `~/.agents/skills`, or the skill loads twice.
 
+**In OpenCode** (2.x; the plugin uses OpenCode's V2 plugin API). Link the skill and the plugin into OpenCode's config folder:
+
+```
+git clone https://github.com/papapitufo/atlas ~/atlas
+mkdir -p ~/.config/opencode/skills ~/.config/opencode/plugins
+ln -s ~/atlas/skills/atlas ~/.config/opencode/skills/atlas
+ln -s ~/atlas/extensions/opencode.ts ~/.config/opencode/plugins/atlas.ts
+```
+
+Then start OpenCode in a repo and ask it to map the codebase with the atlas skill. The plugin
+(`extensions/opencode.ts`) does what the hooks do for Claude Code, so agent turns show up on the second row too,
+labelled "OpenCode". OpenCode has no artifact publishing, so you get the path to `.atlas/atlas.html`; "Ask Claude"
+in the page falls back to copying a prompt you can paste into OpenCode. The plugin runs the hook with Node from
+PATH, so Node 20 or newer must be on PATH; set `ATLAS_NODE` to use another runtime.
+
 **What gets stored.** Snapshots are git trees under `refs/atlas/turns/`, and the log is `.git/atlas/turns.jsonl`.
 Neither is pushed, and your branch, staged files and stash are never touched. Running `/atlas` also leaves
 `.git/atlas/enabled`, which turns recording on for that clone. To stop recording in one repo, delete that file. To clear
@@ -184,7 +205,7 @@ For a standalone export without a chat connection, omit `--serve`.
 **Claude Code.** By default `/atlas` publishes a private Claude artifact that only you can open until you share it.
 It includes the map, the code *Ask Claude* reads (secret-looking values masked), diffs and prompts on the Claude row.
 It omits your local folder path. Leave out the code with `--no-source` or `"source": false`, the diffs with `--no-diffs`, and the
-history with `--no-history`. To publish nothing at all, use `/atlas local` or `"publish": false`.
+history with `--no-history`. Set `"turns": false` to omit prompts. To publish nothing at all, use `/atlas local` or `"publish": false`.
 
 **Reporting a security problem.** Please don't open a public issue. Use
 [Report a vulnerability](https://github.com/papapitufo/atlas/security/advisories/new) on the Security tab instead.
@@ -246,6 +267,47 @@ In Pi: `pi update --extensions` (a local path install picks up changes on `/relo
 Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is laid out and what a
 pull request needs. Report security problems privately, through
 [Report a vulnerability](https://github.com/papapitufo/atlas/security/advisories/new).
+
+## Contributors
+
+<!-- contributors:start -->
+Thank you to everyone whose pull request made it in:
+
+<p>
+<a href="https://github.com/vpatel85" title="vpatel85"><img src="https://github.com/vpatel85.png?size=96" width="48" height="48" alt="vpatel85"></a>
+<a href="https://github.com/dh1011" title="dh1011"><img src="https://github.com/dh1011.png?size=96" width="48" height="48" alt="dh1011"></a>
+<a href="https://github.com/moshethebeadle" title="moshethebeadle"><img src="https://github.com/moshethebeadle.png?size=96" width="48" height="48" alt="moshethebeadle"></a>
+<a href="https://github.com/felipelube" title="felipelube"><img src="https://github.com/felipelube.png?size=96" width="48" height="48" alt="felipelube"></a>
+<a href="https://github.com/brtmax" title="brtmax"><img src="https://github.com/brtmax.png?size=96" width="48" height="48" alt="brtmax"></a>
+<a href="https://github.com/codeslinger" title="codeslinger"><img src="https://github.com/codeslinger.png?size=96" width="48" height="48" alt="codeslinger"></a>
+<a href="https://github.com/icholy" title="icholy"><img src="https://github.com/icholy.png?size=96" width="48" height="48" alt="icholy"></a>
+<a href="https://github.com/zdcthomas" title="zdcthomas"><img src="https://github.com/zdcthomas.png?size=96" width="48" height="48" alt="zdcthomas"></a>
+<a href="https://github.com/kanalia7355" title="kanalia7355"><img src="https://github.com/kanalia7355.png?size=96" width="48" height="48" alt="kanalia7355"></a>
+<a href="https://github.com/shiwng" title="shiwng"><img src="https://github.com/shiwng.png?size=96" width="48" height="48" alt="shiwng"></a>
+<a href="https://github.com/marospekarik" title="marospekarik"><img src="https://github.com/marospekarik.png?size=96" width="48" height="48" alt="marospekarik"></a>
+<a href="https://github.com/LoyVanBeek" title="LoyVanBeek"><img src="https://github.com/LoyVanBeek.png?size=96" width="48" height="48" alt="LoyVanBeek"></a>
+<a href="https://github.com/stevenw1" title="stevenw1"><img src="https://github.com/stevenw1.png?size=96" width="48" height="48" alt="stevenw1"></a>
+<a href="https://github.com/epeicher" title="epeicher"><img src="https://github.com/epeicher.png?size=96" width="48" height="48" alt="epeicher"></a>
+</p>
+
+- [@vpatel85](https://github.com/vpatel85): [#6](https://github.com/papapitufo/atlas/pull/6) Keep $ patterns in page data as plain text · [#39](https://github.com/papapitufo/atlas/pull/39) Read Groovy files like Java and Kotlin
+- [@dh1011](https://github.com/dh1011): [#9](https://github.com/papapitufo/atlas/pull/9) Keep custom extensions without import scanners
+- [@moshethebeadle](https://github.com/moshethebeadle): [#8](https://github.com/papapitufo/atlas/pull/8) Short file-box names: class name first, folders only on clashes
+- [@felipelube](https://github.com/felipelube): [#14](https://github.com/papapitufo/atlas/pull/14) Python: read every from-import line, and src/ packages in project folders · [#15](https://github.com/papapitufo/atlas/pull/15) Resolve JS/TS imports in monorepos: per-app tsconfig, workspace packages, ./x.js
+- [@brtmax](https://github.com/brtmax): [#10](https://github.com/papapitufo/atlas/pull/10) Derive C/C++ arrows from #include
+- [@codeslinger](https://github.com/codeslinger): [#12](https://github.com/papapitufo/atlas/pull/12) Pi package: skill + extension that records agent turns
+- [@icholy](https://github.com/icholy): [#13](https://github.com/papapitufo/atlas/pull/13) Derive Go arrows from imports
+- [@zdcthomas](https://github.com/zdcthomas): [#17](https://github.com/papapitufo/atlas/pull/17) Rust: arrows from `use` paths, per Cargo package
+- [@kanalia7355](https://github.com/kanalia7355): [#27](https://github.com/papapitufo/atlas/pull/27) feat: add OpenCode support (skill + turn-recording plugin)
+- [@shiwng](https://github.com/shiwng): [#35](https://github.com/papapitufo/atlas/pull/35) fix: mark OpenCode sessions open before the lookup
+- [@marospekarik](https://github.com/marospekarik): [#33](https://github.com/papapitufo/atlas/pull/33) Build: list files with git so a tracked build/ folder is mapped · [#34](https://github.com/papapitufo/atlas/pull/34) Build: read CREATE TABLE and raw SQL from JS and Python strings
+- [@LoyVanBeek](https://github.com/LoyVanBeek): [#32](https://github.com/papapitufo/atlas/pull/32) Port the OpenCode plugin to the V2 plugin API
+- [@stevenw1](https://github.com/stevenw1): [#36](https://github.com/papapitufo/atlas/pull/36) Record turns in repos that ignore the whole .atlas folder
+- [@epeicher](https://github.com/epeicher): [#43](https://github.com/papapitufo/atlas/pull/43) Read path aliases from jsconfig.json
+<!-- contributors:end -->
+
+Every merged pull request gets its author a place here, kept up to date by a workflow after each merge. Changes also
+credit their authors in the [changelog](CHANGELOG.md).
 
 ## License
 

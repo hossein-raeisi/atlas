@@ -13,7 +13,8 @@ Thanks for helping. Atlas is a side project with one maintainer, so replies can 
 ## How the code is laid out
 
 - `skills/atlas/build.mjs` scans a repo and writes the page data. `skills/atlas/viewer.html` is the page.
-  `skills/atlas/turn-hook.mjs` records Claude turns. `SKILL.md` is what Claude follows when someone runs `/atlas`.
+  `skills/atlas/turn-hook.mjs` records agent turns. `SKILL.md` is what the agent follows when someone runs `/atlas`.
+  `extensions/atlas.ts` (Pi) and `extensions/opencode.ts` (OpenCode) run the same hook for those hosts.
 - **Node built-ins only.** No dependencies, no build step, no framework in the page.
 - Each language's import reader lives in `build.mjs` (`jsImports`, `jvmImports`, `pyImports`, …) and returns
   `{ local: [files], external: [names] }`. A new language is a reader, an entry in `LANG` and `importsOf`, an outline
@@ -26,6 +27,7 @@ Thanks for helping. Atlas is a side project with one maintainer, so replies can 
 - **Run the tests:** `npm test` (Node 22.18 or newer). They also run on every pull request.
 - **Docs:** if people will notice the change, update `README.md` and `skills/atlas/SKILL.md`.
 - **Don't** bump the version or edit `CHANGELOG.md`. Both happen at release time, and you'll be credited there.
+- **Don't** add yourself to the README's contributors list either: once your PR is merged, a workflow adds you.
 - Keep a PR to one change. Two small PRs get merged faster than one big one.
 
 ## Issues

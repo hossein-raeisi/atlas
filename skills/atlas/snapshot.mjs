@@ -17,7 +17,7 @@ export function snapshot(git, head, exclude, languages) {
     const [mode, , oid, size] = row.slice(0, tab).split(/\s+/);
     // Every tracked path has a box. Only load text needed by the language readers.
     if (!mode.startsWith("100") || +size > 2 * 1024 * 1024) continue;
-    if (!languages(file) && !/(^|\/)(go\.mod|Cargo\.toml|package\.json|sfdx-project\.json|tsconfig[^/]*\.json)$|\.(sql|prisma)$/.test(file)) continue;
+    if (!languages(file) && !/(^|\/)(go\.mod|Cargo\.toml|package\.json|sfdx-project\.json|[jt]sconfig[^/]*\.json)$|\.(sql|prisma)$/.test(file)) continue;
     objects.set(file, oid);
   }
   // Bound each batch even when the repository contains large generated sources.

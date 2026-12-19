@@ -40,32 +40,42 @@ const outArg = args.indexOf("--out");
 const out = outArg > -1 ? path.resolve(args[outArg + 1]) : path.join(modelDir, "atlas.html");
 
 const globRe = (g) => new RegExp("^" + g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?/g, "\u0000").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]").replace(/\u0000/g, ".*") + "$");
-const LANG = { ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".java": "jvm", ".kt": "jvm", ".cls": "jvm", ".trigger": "jvm", ".py": "py", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".h": "cpp", ".hh": "cpp", ".hpp": "cpp", ".hxx": "cpp", ".ipp": "cpp", ".go": "go", ".rs": "rs" };
+const LANG = { ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".java": "jvm", ".kt": "jvm", ".groovy": "jvm", ".cls": "jvm", ".trigger": "jvm", ".py": "py", ".c": "cpp", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".h": "cpp", ".hh": "cpp", ".hpp": "cpp", ".hxx": "cpp", ".ipp": "cpp", ".go": "go", ".rs": "rs" };
 // Salesforce Apex reads like Java. .cls is also LaTeX's class file, so Apex only counts inside classes/ (and triggers/).
 const APEX_DIR = { ".cls": "classes", ".trigger": "triggers" };
 const isApex = (f) => { const d = APEX_DIR[path.extname(f)]; return !!d && f.split("/").slice(0, -1).includes(d); };
 const exts = model.extensions || Object.keys(LANG);
-const SKIP = ["node_modules", "dist", "build", "target", "out", ".next", "coverage", "__pycache__", "venv", ".venv", "site-packages", "vendor", "Pods", ".gradle", "testdata"];
+// Build output is skipped by name only outside git: in a git repo, .gitignore says what is output, so a tracked
+// scripts/build/ stays on the map. Third-party folders are skipped by name either way.
+const OUTPUT = ["dist", "build", "target", "out", ".next", "coverage", "__pycache__"];
+const THIRD_PARTY = ["node_modules", "venv", ".venv", "site-packages", "vendor", "Pods", ".gradle", "testdata"];
 const exclude = (model.exclude || []).map(globRe);
 
-// 1. Files
 const langOf = (f) => (APEX_DIR[path.extname(f)] && !isApex(f) ? undefined : LANG[path.extname(f)]);
 const tree = head && snapshot(git, head, exclude, langOf);
 const read = (file) => tree ? tree.contents.get(file) || "" : fs.readFileSync(path.join(repo, file), "utf8");
-const isManifest = (f) => /(^|\/)(Cargo\.toml|go\.mod)$|\.(sql|prisma)$/.test(f);
-const manifests = tree ? tree.files.filter(isManifest) : [];
 const manifestDir = (rel) => rel.slice(0, rel.lastIndexOf("/") + 1).replace(/\/$/, "");
-const files = tree ? tree.files : [], packageJsons = files.filter((f) => /(^|\/)package\.json$/.test(f));
-if (!tree) (function walk(dir) {
+const listed = !tree && (() => {
+  const r = spawnSync("git", ["-C", repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxBuffer: 1 << 30 });
+  return r.status === 0 ? r.stdout.toString().split("\0").filter((f) => f && fs.lstatSync(path.join(repo, f), { throwIfNoEntry: false })?.isFile()) : null;
+})();
+const SKIP = listed ? THIRD_PARTY : [...OUTPUT, ...THIRD_PARTY];
+const skipped = (rel) => rel.split("/").some((name, i, parts) => {
+  const sub = parts.slice(0, i + 1).join("/");
+  return name.startsWith(".") || (i < parts.length - 1 && SKIP.includes(name)) || exclude.some((r) => r.test(sub) || (i < parts.length - 1 && r.test(sub + "/")));
+});
+const repoFiles = tree ? tree.files : listed ? listed.filter((f) => !skipped(f)).sort() : [];
+if (!tree && !listed) (function walk(dir) {
   for (const e of fs.readdirSync(path.join(repo, dir), { withFileTypes: true })) {
     const rel = dir ? `${dir}/${e.name}` : e.name;
     if (e.name.startsWith(".") || SKIP.includes(e.name) || exclude.some((r) => r.test(rel) || r.test(rel + "/"))) continue;
-    if (isManifest(rel) && !e.isDirectory()) manifests.push(rel);
-    if (e.name === "package.json") packageJsons.push(rel);
-    if (e.isDirectory()) walk(rel);
-    else if (exts.includes(path.extname(e.name)) && !e.name.endsWith(".d.ts") && (!APEX_DIR[path.extname(e.name)] || isApex(rel))) files.push(rel);
+    if (e.isDirectory()) walk(rel); else repoFiles.push(rel);
   }
 })("");
+
+// 1. Files
+const packageJsons = repoFiles.filter((f) => path.basename(f) === "package.json");
+const files = tree ? repoFiles : repoFiles.filter((rel) => { const name = path.basename(rel); return exts.includes(path.extname(name)) && !name.endsWith(".d.ts") && (!APEX_DIR[path.extname(name)] || isApex(rel)); });
 const fileSet = new Set(files);
 const src = new Map(files.map((f) => [f, read(f)]));
 
@@ -98,7 +108,7 @@ if (tree && unowned.length) {
 }
 
 // 3. Imports, per language. Each returns { local: [file], external: [package-ish name] }.
-// JS/TS: relative paths, then the "paths" aliases and "baseUrl" of the file's nearest tsconfig.json and the configs
+// JS/TS: relative paths, then the "paths" aliases and "baseUrl" of the file's nearest tsconfig.json (or jsconfig.json) and the configs
 // it extends, so each app in a monorepo resolves through its own (default "@/" -> repo root), then workspace packages.
 // An alias key ending in "*" matches a prefix, any other key only itself; the longest key wins.
 // Comments are stripped outside strings only: path keys such as "@app/*" hold "/*".
@@ -116,10 +126,11 @@ function tsOptions(rel, seen = new Set()) {
   return o;
 }
 const DEFAULT_ALIAS = { key: "@/", wild: true, pre: "", post: "" };
-const tsconfigs = new Map(); // folder -> { aliases, baseUrl } of its nearest tsconfig.json
+const tsconfigs = new Map(); // folder -> { aliases, baseUrl } of its nearest tsconfig.json or jsconfig.json
 function tsconfigFor(dir) {
   if (tsconfigs.has(dir)) return tsconfigs.get(dir);
-  const o = tsOptions(path.posix.join(dir, "tsconfig.json"));
+  // A JavaScript project keeps the same options in jsconfig.json; where a folder has both, tsconfig.json is the one read, as tsc does.
+  const o = tsOptions(path.posix.join(dir, "tsconfig.json")) ?? tsOptions(path.posix.join(dir, "jsconfig.json"));
   let cfg;
   if (!o) cfg = dir === "." ? { aliases: [DEFAULT_ALIAS], baseUrl: null } : tsconfigFor(path.posix.dirname(dir));
   else {
@@ -217,7 +228,7 @@ const jvm = new Map(), byPkg = new Map();
 for (const f of files) if (langOf(f) === "jvm") {
   if (f.endsWith(".trigger")) continue;
   const pkg = jvmPkgOf(f, src.get(f));
-  let cls = path.basename(f).replace(/\.(java|kt|cls)$/, "");
+  let cls = path.basename(f).replace(/\.(java|kt|groovy|cls)$/, "");
   if (isApex(f)) cls = cls.toLowerCase();
   else jvm.set(pkg ? `${pkg}.${cls}` : cls, f);
   (byPkg.get(pkg) || byPkg.set(pkg, []).get(pkg)).push({ f, cls });
@@ -268,7 +279,7 @@ function pyImports(f, text) {
 // `pub use x::*` is followed two levels. `mod` lines make no arrow: they say "contains", not "uses". Not read:
 // #[path], modules made by macros, and a [lib] or [[bin]] with its own name or path.
 const rsCrates = [];
-if (files.some((f) => langOf(f) === "rs")) for (const rel of manifests) {
+if (files.some((f) => langOf(f) === "rs")) for (const rel of repoFiles) {
   if (path.posix.basename(rel) !== "Cargo.toml") continue;
   const m = read(rel).match(/^\[package\][^[]*?^name\s*=\s*"([^"]+)"/m);
   if (m) rsCrates.push({ dir: manifestDir(rel), name: m[1].replace(/-/g, "_") });
@@ -368,7 +379,7 @@ function cppImports(f, text) {
 // its own package whose top-level names it uses. Methods aren't indexed: they're reached through values, not names.
 const goFiles = files.filter((f) => langOf(f) === "go");
 const goMods = []; // { mod, dir }
-if (goFiles.length) for (const rel of manifests) {
+if (goFiles.length) for (const rel of repoFiles) {
   if (path.posix.basename(rel) !== "go.mod") continue;
   const m = read(rel).match(/^module\s+"?([^\s"]+)"?/m);
   if (m) goMods.push({ mod: m[1], dir: manifestDir(rel) });
@@ -476,11 +487,11 @@ for (const f of files) {
     addTable({ name, columns: cols, refs, file: f, sym: cls, entity: true });
   }
 }
-// SQL migrations and Prisma schemas can live outside the selected language extensions.
-const schemaFiles = manifests.filter((f) => /\.(sql|prisma)$/.test(f));
-for (const f of schemaFiles.sort()) {
-  const text = read(f);
-  if (f.endsWith(".sql")) for (const m of text.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:["`]?\w+["`]?\.)?["`]?(\w+)["`]?\s*\(/gi)) {
+// SQL migrations and Prisma schemas live outside the code files.
+const schemaFiles = repoFiles.filter((f) => /\.(sql|prisma)$/.test(f));
+// SQL CREATE TABLE: in .sql files, and in strings inside JS and Python code (node:sqlite, sqlite3, raw drivers).
+function sqlTables(f, text) {
+  for (const m of text.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:["`]?\w+["`]?\.)?["`]?(\w+)["`]?\s*\(/gi)) {
     const cols = [], refs = [];
     for (const part of topLevel(block(text, m.index + m[0].length - 1))) {
       const r = part.match(/references\s+(?:["`]?\w+["`]?\.)?["`]?(\w+)/i); if (r) refs.push(r[1]);
@@ -490,6 +501,11 @@ for (const f of schemaFiles.sort()) {
     }
     addTable({ name: m[1], columns: cols, refs, file: f, sql: true });
   }
+}
+for (const f of files) if (langOf(f) === "js" || langOf(f) === "py") sqlTables(f, src.get(f));
+for (const f of schemaFiles.sort()) {
+  const text = read(f);
+  if (f.endsWith(".sql")) sqlTables(f, text);
   if (f.endsWith(".prisma")) for (const m of text.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)) {
     const cols = [], refs = [];
     for (const line of m[2].split("\n")) {
@@ -600,6 +616,8 @@ for (const f of files) {
     }
     for (const m of text.matchAll(/\.from\(\s*["'](\w+)["']\s*\)/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "SQL");
   }
+  if (langOf(f) === "js" || langOf(f) === "py") // raw SQL in strings: SELECT … FROM t, INSERT INTO t, UPDATE t, JOIN t
+    for (const m of text.matchAll(/\b(?:FROM|INTO|UPDATE|JOIN|TABLE)\s+["`]?(\w+)/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "SQL");
   if (langOf(f) === "rs") { // SeaORM entities, and table names after a SQL keyword inside string literals (sqlx and friends)
     for (const m of text.matchAll(/\btable_name\s*=\s*"(\w+)"/g)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "maps");
     for (const s of rsStrip(text).matchAll(/"(?:\\.|[^"\\])*"/g)) for (const m of s[0].matchAll(/\b(?:from|join|into|update)\s+(?:\w+\.)?(\w+)/gi)) if (tables.has(m[1])) addEdge(fid(f), tid(m[1]), "SQL");
@@ -776,9 +794,11 @@ if (!args.includes("--no-history") && git(["rev-parse", "--git-dir"])) {
   }
   // Claude turns, recorded by the plugin's hook: each is a pair of working-tree snapshots kept under refs/atlas/turns/.
   // The log lives inside .git (never committed), since it holds what the person asked.
+  // Turned off ("turns": false in the model, or `git config atlas.turns false`): turns already recorded aren't shown.
+  const turnsOff = model.turns === false || git(["config", "--type=bool", "atlas.turns"])?.toString().trim() === "false";
   const turns = [];
   const turnLog = path.resolve(repo, git(["rev-parse", "--git-path", "atlas/turns.jsonl"])?.toString().trim() || ".git/atlas/turns.jsonl");
-  if (!head && !codex && fs.existsSync(turnLog)) {
+  if (!head && !codex && !turnsOff && fs.existsSync(turnLog)) {
     const sinceT = since ? Date.parse(since) : 0;
     const recs = fs.readFileSync(turnLog, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } })
       .filter((r) => r && r.a && r.b && Date.parse(r.t) >= sinceT).slice(-(+(argVal("--turns") || 200)));
