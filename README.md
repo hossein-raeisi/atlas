@@ -76,6 +76,14 @@ groups. **File diffs** opens a patch directly. Each patch opens with a short des
 that file for the selected comparison or commit. The descriptions work offline. For [models without change
 notes](skills/atlas/codex.md#describe-each-changed-file), Atlas shows the change type and available line counts.
 
+**API changes** and **Data changes** filter a comparison by what changed for callers and data consumers. **All changes** counts files. The two filters count findings, so a single file can have several entries. A red dot flags a potential breaking change. Expand a finding to compare before and after, then use **View diff** to check the evidence. Dashed outlines mark related components. Selecting one commit updates the findings. A range lists the individual commits, including changes later reverted. Select the PR or MR button to return to the net result.
+
+Atlas compares Git blobs for OpenAPI endpoints, parameters and top-level request/response fields (JSON and common YAML layouts), protobuf fields by number and RPC signatures, and common SQL table, column, constraint and index declarations. It also shows [Codex analysis](skills/atlas/codex.md#review-api-and-data-changes) for changes such as a new event destination or a different counting rule. **Possible impact** describes an inference. A related caller may be unaffected.
+
+Detection is best effort. Complex YAML, external references, nested schemas, dynamic SQL and dialect-specific migrations can need manual review. The builder reads up to 2 MiB per contract blob and 48 MiB in total, with at most 100 findings per file per revision and 2,500 in the page. The net comparison comes first. A partial scan is flagged. With `--no-diffs`, the filters use only explicit model notes. No model calls run during detection.
+
+Try `node demo/make-review.mjs --codex` from the Atlas checkout to build a two-commit example in a temporary directory. Open the printed HTML file, select **API changes** to inspect checkout validation, then **Data changes** to see how the buyer metric changed.
+
 **Ask Codex** opens chat beside the map or patch. Right-click any box to ask about it. Press Enter to send,
 Shift+Enter for a new line, or **Stop** to interrupt a reply. Answers render Markdown as they stream, including tables, lists and fenced code blocks. The same tab keeps
 the conversation as you move between boxes and commits. **New chat** resets it.

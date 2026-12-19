@@ -7,6 +7,7 @@
 //
 // The repo is model.repo (relative to the model file), or the folder above .atlas/. The page goes beside the model.
 import { offlineViewer, withChatMarkdown } from "./offline.mjs";
+import { attachReview } from "./review.mjs";
 import { resolveCommit, snapshot } from "./snapshot.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -890,6 +891,9 @@ if (history && model.changeNotes) {
     }
   }
 }
+if (history?.comparison) {
+  attachReview({ history, git, model, nodes, redact, noDiffs: args.includes("--no-diffs") });
+}
 const DECL = {
   js: /^\s*(export\s+(default\s+)?)?(async\s+)?(function\*?|class|interface|type|enum|const|let)\s+[\w$]+|^\s*export\s+\{|^\s*(public|private|protected|static|async|get|set)?\s*[\w$]+\s*\([^)]*\)\s*[:{]/,
   jvm: /^\s*(@\w+|((public|private|protected|internal|static|final|abstract|open|data|override|suspend)\s+)*(class|interface|enum|record|object|fun|val|var|void|[A-Z][\w<>,\[\] ?]*)\s+\w+\s*[({=:<]?)/,
@@ -967,6 +971,10 @@ if (args.includes("--summary")) {
     const files = history.comparison.files;
     const commits = history.commits.flatMap((c) => c.files);
     const coverage = (rows) => rows.filter((f) => f.change).length + "/" + rows.length;
+    const findings = files.flatMap((f) => f.review || []);
+    const dataCount = findings.filter((r) => ["schema", "flow", "semantics"].includes(r.kind)).length;
+    console.log(`review: ${findings.length - dataCount} API changes, ${dataCount} data changes` +
+      (history.comparison.reviewPartial ? " (partial)" : history.reviewMode === "notes" ? " (notes only)" : ""));
     console.log(`change notes: ${coverage(files)} comparison files, ${coverage(commits)} commit files`);
   }
   // connections between groups (files rolled up), strongest first: the check that the grouping tells a true story

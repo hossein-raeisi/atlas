@@ -1,0 +1,100 @@
+// Attach contract changes and evidence-based analysis to the existing file records.
+// A net comparison is read directly. Replaying commits would retain reverted edits.
+import { contractFormat, compareContracts } from "./contracts.mjs";
+
+const limits = { file: 2 * 1024 * 1024, total: 48 * 1024 * 1024, perFile: 100, rows: 2500 };
+
+// Look up object sizes first, then read just the bounded set of unique blobs.
+// The comparison takes priority over its commits when a budget is exhausted.
+function readBlobs(git, refs) {
+  const objects = new Map(), contents = new Map();
+  if (!refs.size) return contents;
+  const info = git(["cat-file", "--batch-check"], [...refs].join("\n") + "\n");
+  if (!info) return contents;
+  const lines = info.toString().split("\n");
+  let i = 0, budget = limits.total;
+  for (const ref of refs) {
+    const [oid, type, size] = (lines[i++] || "").split(" ");
+    if (type !== "blob" || +size > limits.file) continue;
+    if (!objects.has(oid)) {
+      if (+size > budget) continue;
+      objects.set(oid, []);
+      budget -= +size;
+    }
+    objects.get(oid).push(ref);
+  }
+  if (!objects.size) return contents;
+  const data = git(["cat-file", "--batch"], [...objects.keys()].join("\n") + "\n");
+  if (!data) return contents;
+  let offset = 0;
+  for (const [oid, names] of objects) {
+    const end = data.indexOf(10, offset);
+    const [id, type, size] = data.toString("utf8", offset, end).split(" ");
+    if (id !== oid || type !== "blob") break;
+    const text = data.toString("utf8", end + 1, end + 1 + Number(size));
+    for (const name of names) contents.set(name, text);
+    offset = end + 2 + Number(size);
+  }
+  return contents;
+}
+
+const kinds = { apiChanges: ["http", "rpc", "api"], dataChanges: ["schema", "flow", "semantics"] };
+function annotation(row, key, nodes, clean) {
+  if (!row || !kinds[key].includes(row.kind)) return;
+  const subject = clean(row.subject), before = clean(row.before), after = clean(row.after);
+  if (!subject || (!before && !after) || before === after) return;
+  const related = Array.isArray(row.related) ? [...new Set(row.related.filter((p) =>
+    typeof p === "string" && nodes.has("f:" + p)))].slice(0, 12) : [];
+  return { subject, before, after, kind: row.kind, source: "Analysis",
+    impact: ["breaking", "additive"].includes(row.impact) ? row.impact : "review",
+    effect: clean(row.effect), related };
+}
+
+export function attachReview({ history, git, model, nodes, redact, noDiffs }) {
+  const refs = new Set(), jobs = [];
+  const revisions = [history.comparison, ...history.commits.slice().reverse()];
+  for (const c of revisions) {
+    const key = c === history.comparison ? c.base + ".." + c.head : c.h;
+    for (const f of c.files) {
+      if (f.binary) continue;
+      const format = !noDiffs && contractFormat(f.p);
+      const before = f.st !== "A" && c.base + ":" + (f.from || f.p);
+      const after = f.st !== "D" && c.head + ":" + f.p;
+      if (format) for (const ref of [before, after]) if (ref) refs.add(ref);
+      jobs.push({ c, f, key, format, before, after });
+    }
+  }
+  const blobs = readBlobs(git, refs);
+  const clean = (s) => typeof s === "string" && s.trim() ? redact(s.trim()).slice(0, 280) : undefined;
+  let remaining = limits.rows;
+  for (const { c, f, key, format, before, after } of jobs) {
+    const rows = [];
+    if (format && remaining) {
+      try {
+        if ((before && !blobs.has(before)) || (after && !blobs.has(after))) throw Error("Missing blob");
+        for (const r of compareContracts(format, blobs.get(before), blobs.get(after))) {
+          rows.push({ ...r, subject: clean(r.subject), before: clean(r.before), after: clean(r.after) });
+          if (rows.length > limits.perFile) break;
+        }
+      } catch { c.reviewPartial = true; }
+    }
+    for (const name of Object.keys(kinds)) {
+      const entries = model[name]?.[key]?.[f.p];
+      if (!Array.isArray(entries)) continue;
+      for (const entry of entries) {
+        const row = annotation(entry, name, nodes, clean);
+        if (!row) continue;
+        const existing = rows.find((r) => r.kind === row.kind && r.subject === row.subject);
+        if (existing) Object.assign(existing, { effect: row.effect, related: row.related });
+        else rows.push(row);
+        if (rows.length > limits.perFile) break;
+      }
+    }
+    if ((!remaining && format) || rows.length > Math.min(remaining, limits.perFile)) c.reviewPartial = true;
+    if (rows.length && remaining) {
+      f.review = rows.slice(0, Math.min(remaining, limits.perFile));
+      remaining -= f.review.length;
+    }
+  }
+  history.reviewMode = noDiffs ? "notes" : "contracts";
+}
