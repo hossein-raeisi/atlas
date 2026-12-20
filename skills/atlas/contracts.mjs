@@ -167,12 +167,12 @@ function sql(text, add) {
     const table = stmt.match(/^CREATE TABLE (?:IF NOT EXISTS )?([\w.]+)\s*\((.*)\)/i);
     if (table) {
       const name = table[1];
-      add(name, "Table", "table");
+      add(name, "Table", "table", null, { table: name });
       for (const col of sqlParts(table[2])) {
         const m = col.trim().match(/^(\w+)\s+([\w.]+(?:\s*\([\d, ]+\))?(?:\[\])?)/);
         if (!m || /^(constraint|foreign|primary|unique|check|key|index)$/i.test(m[1])) continue;
         const flags = col.match(/\b(?:NOT NULL|PRIMARY KEY|UNIQUE|REFERENCES [\w.]+)\b/ig) || [];
-        add(name + "." + m[1], [m[2], ...flags].join(" ").toUpperCase(), "column", name);
+        add(name + "." + m[1], [m[2], ...flags].join(" ").toUpperCase(), "column", name, { table: name, column: m[1] });
       }
       continue;
     }
@@ -181,29 +181,45 @@ function sql(text, add) {
       for (const action of sqlParts(alter[2])) {
         const constraint = action.match(/^(ADD|DROP) CONSTRAINT (?:IF EXISTS )?(\w+)/i);
         if (constraint) {
-          add(alter[1] + "." + constraint[2], constraint[1].toUpperCase() + " CONSTRAINT", "migration");
+          add(alter[1] + "." + constraint[2], constraint[1].toUpperCase() + " CONSTRAINT", "migration", null, { table: alter[1] });
           continue;
         }
         const m = action.match(/^(ADD|DROP|RENAME|ALTER) (?:COLUMN )?(?:IF (?:NOT )?EXISTS )?(\w+)\b(.*)$/i);
-        if (!m || /^(CONSTRAINT|PRIMARY|FOREIGN|UNIQUE|CHECK|TO)$/i.test(m[2])) continue;
+        if (!m || /^(CONSTRAINT|PRIMARY|FOREIGN|UNIQUE|CHECK|TO|INDEX|KEY|PARTITION)$/i.test(m[2])) continue;
         const spec = m[3].trim().match(/^(?:SET NOT NULL|DROP NOT NULL|DROP DEFAULT|SET DEFAULT|TO \w+|(?:TYPE )?[\w.]+(?:\([\d, ]+\))?)(?: NOT NULL)?/i);
         const value = m[1].toUpperCase() + (spec ? " " + spec[0].toUpperCase() : "");
-        add(alter[1] + "." + m[2], value, "migration");
+        const op = m[1].toUpperCase();
+        const rename = op === "RENAME" && m[3].match(/^ TO (\w+)/i);
+        const type = op === "ADD" ? spec?.[0].replace(/ NOT NULL$/i, "") : m[3].match(/^ TYPE ([\w.]+(?:\([\d, ]+\))?)/i)?.[1];
+        add(alter[1] + "." + m[2], value, "migration", null, {
+          table: alter[1], column: m[2], op, type: type || undefined, rename: rename?.[1]
+        });
       }
     }
     const ddl = stmt.match(/^(DROP TABLE|CREATE UNIQUE INDEX|CREATE INDEX|DROP INDEX) (?:IF (?:NOT )?EXISTS )?([\w.]+)(?: ON ([\w.]+)\s*\(([\w, ]+)\))?/i);
-    if (ddl) add(ddl[2], ddl[1].toUpperCase() + (ddl[3] ? " ON " + ddl[3] + " (" + ddl[4] + ")" : ""), "migration");
+    if (ddl) add(ddl[2], ddl[1].toUpperCase() + (ddl[3] ? " ON " + ddl[3] + " (" + ddl[4] + ")" : ""), "migration", null,
+      ddl[3] ? { table: ddl[3] } : /^DROP TABLE$/i.test(ddl[1]) ? { table: ddl[2], op: "DROP" } : undefined);
   }
+}
+
+// Keep the map and review on the same SQL reader. Only apply column operations
+// to known tables. Atlas maps the unqualified name, just like CREATE TABLE.
+export function columnMigrations(text) {
+  const changes = [];
+  sql(text, (_key, _value, _role, _parent, target) => {
+    if (target?.column && target.op) changes.push({ ...target, table: target.table.split(".").at(-1) });
+  });
+  return changes;
 }
 
 function declarations(format, text) {
   const facts = new Map();
   if (text == null) return facts;
   const read = { OpenAPI: openAPI, Protobuf: protobuf, SQL: sql }[format];
-  read(text, (subject, value, role, parent) => {
+  read(text, (subject, value, role, parent, target) => {
     if (facts.size >= 12000 || subject.length > 1024 || value.length > 1024) throw Error("Declaration limits exceeded");
     if (role === "migration" && facts.has(subject)) throw Error("Ambiguous migration sequence");
-    facts.set(subject, { value, role, parent });
+    facts.set(subject, { value, role, parent, target });
   });
   return facts;
 }
@@ -228,10 +244,19 @@ export function compareContracts(format, before, after) {
   for (const subject of new Set([...old.keys(), ...next.keys()])) {
     const a = old.get(subject), b = next.get(subject);
     if (a?.value === b?.value) continue;
-    const { role, parent } = b || a;
+    const { role, parent, target } = b || a;
     // One new or removed operation/table is one change, regardless of its field count.
     if (parent && (!old.has(parent) || !next.has(parent))) continue;
-    rows.push({ subject, before: a?.value, after: b?.value, impact: impact(role, a?.value, b?.value),
+    let schema;
+    if (target) {
+      let status = !a ? "A" : !b ? "D" : "M";
+      if (role === "migration") {
+        status = !a && target.op === "ADD" ? "A" : b && target.op === "DROP" ? "D" : "M";
+      }
+      schema = { table: target.table.split(".").at(-1), column: target.rename || target.column, status,
+        type: target.type || (role === "column" ? (b || a).value : undefined) };
+    }
+    rows.push({ subject, before: a?.value, after: b?.value, ...(schema && { schema }), impact: impact(role, a?.value, b?.value),
       kind: format === "SQL" ? "schema" : format === "OpenAPI" ? "http" : "rpc",
       source: role === "migration" ? "SQL migration" : format });
   }

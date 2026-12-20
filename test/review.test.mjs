@@ -210,3 +210,84 @@ test("review filters count findings, aggregate only matching files and escape au
   assert.match(findings.innerHTML, /Possible impact.*&lt;script&gt;/);
   assert.doesNotMatch(findings.innerHTML, /Shop.Read/);
 });
+
+test("maps forward ALTERs and highlights added, changed and dropped columns inside the existing table", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-columns-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  const write = (p, text) => fs.writeFileSync(path.join(dir, p), text);
+  git("init", "-q");
+  git("config", "user.name", "Atlas");
+  git("config", "user.email", "test@example.org");
+  write("01.sql", "CREATE TABLE orders (id INT, buyer INT, state TEXT, owner TEXT, total INT, old_code TEXT);");
+  write("02.down.sql", "ALTER TABLE orders DROP COLUMN buyer;");
+  git("add", ".");
+  git("commit", "-qm", "Initial columns");
+  write("03.sql", `ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS tracking_id UUID,
+    ALTER COLUMN total TYPE BIGINT, DROP COLUMN old_code;
+    -- +goose Down
+    ALTER TABLE orders DROP COLUMN tracking_id;`);
+  git("add", ".");
+  git("commit", "-qm", "Track deliveries");
+  const head = git("rev-parse", "HEAD");
+  write("03.sql", "ALTER TABLE orders ADD COLUMN local_edit TEXT;");
+  write("model.json", JSON.stringify({ name: "Orders", root: { id: "w", name: "World", children: [
+    { id: "db", name: "Database", kind: "datastore", tables: true, paths: ["**"] }
+  ] }, dataChanges: { [head]: { "03.sql": [{ kind: "schema", subject: "orders.tracking_id", after: "UUID" }] } } }));
+  const build = fileURLToPath(new URL("../skills/atlas/build.mjs", import.meta.url));
+  execFileSync(process.execPath, [build, "model.json", "--repo", dir, "--base", "HEAD^", "--head", head], { cwd: dir });
+  const html = fs.readFileSync(path.join(dir, "atlas.html"), "utf8");
+  const data = JSON.parse(html.match(/const DATA=(.*?)<\/script>/s)[1]);
+  const table = data.nodes.find((n) => n.id === "t:orders");
+  assert.deepEqual(table.columns.map((c) => c.n), ["id", "buyer", "state", "owner", "total", "tracking_id"]);
+  assert.equal(table.columns[4].t, "bigint");
+  assert.equal(table.columns[5].t, "uuid");
+  assert.ok(data.edges.some((e) => e.s === "f:03.sql" && e.t === table.id));
+  const changes = rows(data.history.comparison).map((r) => r.schema);
+  assert.deepEqual(changes, rows(data.history.commits[0]).map((r) => r.schema));
+  assert.deepEqual(changes.map((c) => [c.column, c.status]), [["tracking_id", "A"], ["total", "M"], ["old_code", "D"]]);
+
+  const viewer = fs.readFileSync(new URL("../skills/atlas/viewer.html", import.meta.url), "utf8");
+  const render = new Function("table", "changes", `
+    ${viewer.match(/^const esc = .*$/m)[0]}
+    const tableChanges = new Map([[table.id, { columns: new Map(changes.map(c => [c.column, c])) }]]);
+    ${viewer.slice(viewer.indexOf("const wide ="), viewer.indexOf("function graph()"))}
+    ${viewer.slice(viewer.indexOf("function tableHTML("), viewer.indexOf("function chgHTML("))}
+    const preview = tableHTML(table);
+    wide.add(table.id);
+    return [preview, tableHTML(table)];
+  `);
+  const [compact, full] = render(table, changes);
+  assert.match(compact, /Modified.*marked M.*total.*marked A.*tracking_id.*marked D.*old_code.*3 more/);
+  assert.doesNotMatch(compact, /buyer/);
+  assert.match(full, /buyer.*tracking_id/);
+  assert.doesNotMatch(full, /more/);
+});
+
+test("changing review filters replaces automatic expansion, leaving unrelated and manually opened groups alone", () => {
+  const viewer = fs.readFileSync(new URL("../skills/atlas/viewer.html", import.meta.url), "utf8");
+  const run = new Function(`
+    const chains = new Map([
+      ["api", ["root", "handlers", "api"]], ["sql", ["root", "migrations", "sql"]],
+      ["t:orders", ["root", "db", "t:orders"]], ["client", ["root", "consumers", "client"]]
+    ]);
+    const N = chains, open = new Set(["root", "manual"]), autoOpened = new Set();
+    const related = new Set(["client"]), cur = {}, chg = {}, comparison = {}, pos = new Map();
+    const busy = false, sel = null, tableChanges = new Map();
+    let pendingExpansion, selected;
+    const picked = () => [{ files: [{n:selected}] }], selectedChanges = c => c.files;
+    const refresh = () => ({ then() {} }), fitAll = () => {};
+    ${viewer.slice(viewer.indexOf("function changeParents("), viewer.indexOf('document.getElementById("openChg").onclick'))}
+    return (file) => {
+      selected = file;
+      tableChanges.clear();
+      if (file === "sql") tableChanges.set("t:orders", {});
+      openChanges(!!file);
+      return [...open].sort();
+    };
+  `)();
+  assert.deepEqual(run("api"), ["handlers", "manual", "root"]);
+  assert.deepEqual(run("sql"), ["db", "manual", "migrations", "root"]);
+  assert.deepEqual(run("api"), ["handlers", "manual", "root"]);
+  assert.deepEqual(run(null), ["manual", "root"]);
+});

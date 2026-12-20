@@ -72,6 +72,17 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-se
 .k-table .tr em{font-style:normal;color:var(--mute);overflow:hidden;text-overflow:ellipsis;flex:none;max-width:45%}
 .k-table .key{font:600 9px/1 Inter,sans-serif;font-style:normal;color:var(--mute);margin-right:5px;letter-spacing:.02em}
 .k-table .more{color:var(--mute)}
+.k-table.chg{z-index:51!important}
+.k-table.chg .th{padding-right:82px}
+.k-table .tr.marked{font-weight:600;background:color-mix(in srgb,var(--mark) 13%,transparent);color:var(--mark)}
+.k-table .tr.marked em{color:inherit}
+.k-table .tr.marked i.delta{font:700 15px/1 monospace;margin-right:6px}
+.k-table .A,.k-table .D,.k-table .M{color:var(--mark)}
+.k-table .A{--mark:var(--acc)}
+.k-table .D{--mark:var(--rm)}
+.k-table .M{--mark:var(--ai)}
+.k-table .tr.D span{text-decoration:line-through}
+.k-table .status{position:absolute;right:9px;top:7px;line-height:20px;font-size:12px;font-weight:600}
 #menu{position:fixed;z-index:20;display:none;min-width:210px;background:var(--card);border:1px solid color-mix(in srgb,var(--line) 25%,transparent);border-radius:8px;padding:4px;box-shadow:0 8px 28px rgb(0 0 0/.18)}
 #menu.on{display:block}
 #menu button{display:block;width:100%;text-align:left;font:14px Inter,sans-serif;color:var(--ink);background:none;border:0;border-radius:6px;padding:9px 10px;cursor:pointer}
@@ -286,6 +297,8 @@ svg#edges.hide{opacity:0}
 .finding .pair code{font:13px/1.4 ui-monospace,monospace}
 .finding p{margin:10px 0 0}
 .finding .neighbors{color:var(--mute);font-size:12px}
+#review .showTable{border:1px solid color-mix(in srgb,var(--line) 25%,transparent);margin-top:10px;padding:5px 10px}
+#review .showTable:hover{background:var(--mint)}
 #review .evidence{display:flex;text-align:left;align-items:baseline;gap:8px;padding:7px 0 0;margin-top:6px;width:100%;font-size:12px;color:var(--mute)}
 #review .evidence b{flex:none;color:var(--ink);font-size:13px;text-decoration:underline;text-underline-offset:3px}
 #review .evidence span{overflow-wrap:anywhere}
@@ -352,6 +365,8 @@ const chain = (id) => { const c = []; for (let n = N.get(id); n; n = N.get(n.par
 const chains = new Map(D.nodes.map((n) => [n.id, chain(n.id)]));
 const KEY = "atlas:" + D.name;
 let open = new Set([D.root, ...D.open]);
+const autoOpened = new Set(); // preserve the initial layout and boxes opened by hand
+let pendingExpansion;
 // Boxes always start closed. What's remembered is where you put things: positions relative to the parent box.
 let placed = {};
 try { placed = JSON.parse(localStorage.getItem(KEY + ":placed") || "{}") || {}; } catch {}
@@ -371,8 +386,28 @@ const kilo = (n) => (n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k"
 
 const wide = new Set(); // tables showing every column
 const TROWS = 4;
+// Pin changed columns in the compact preview, including removed columns absent
+// from the head snapshot. The expanded view retains declaration order.
+function tableRows(n) {
+  const change = tableChanges.get(n.id);
+  const rows = n.columns.map((c) => ({ ...c, status: change?.columns.get(c.n)?.status || change?.whole }));
+  if (change) {
+    const present = new Set(n.columns.map((c) => c.n));
+    for (const [name, item] of change.columns) {
+      if (!present.has(name)) rows.push({ n: name, t: item.type || "", status: item.status });
+    }
+  }
+  if (wide.has(n.id)) return { rows, hidden: 0 };
+  const changed = rows.filter((r) => r.status);
+  const limit = Math.max(TROWS, Math.min(12, changed.length));
+  const pinned = changed.concat(rows.filter((r) => !r.status)).slice(0, limit);
+  return { rows: pinned, hidden: rows.length - pinned.length, extra: Math.max(0, changed.length - limit) };
+}
 function size(n) {
-  if (n.kind === "table") { const c = n.columns.length, rows = wide.has(n.id) ? c : Math.min(c, TROWS) + (c > TROWS ? 1 : 0); return [230, 34 + rows * 20 + 8]; }
+  if (n.kind === "table") {
+    const { rows, hidden } = tableRows(n);
+    return [230, 42 + (rows.length + (hidden ? 1 : 0)) * 20];
+  }
   if (n.kind === "file") return [Math.min(360, Math.max(120, fileLabel(n).length * 8.4 + 36)), 36];
   if (n.kind === "actor") return [Math.max(120, n.name.length * 10 + 48), 40];
   if (n.kind === "external") return [184, 66];
@@ -467,16 +502,24 @@ function place() {
   return p;
 }
 function tableHTML(n) {
-  const all = wide.has(n.id), cols = all ? n.columns : n.columns.slice(0, TROWS);
-  const rows = cols.map((c) => `<div class="tr"><span>${c.k ? `<i class="key">${c.k.toUpperCase()}</i>` : ""}${esc(c.n)}</span><em>${esc(c.t)}</em></div>`).join("");
-  const more = !all && n.columns.length > TROWS ? `<div class="tr more">${n.columns.length - TROWS} more</div>` : "";
-  return `<div class="th">${esc(n.name)}</div>${rows}${more}`;
+  const { rows, hidden, extra } = tableRows(n);
+  const marks = { A: ["+", "Added"], D: ["−", "Removed"], M: ["~", "Modified"] };
+  const parts = rows.map((c) => {
+    const mark = marks[c.status];
+    const icon = mark ? `<i class="delta" aria-label="${mark[1]}">${mark[0]}</i>` : "";
+    return `<div class="tr${mark ? " marked " + c.status : ""}"><span>${icon}${c.k ? `<i class="key">${esc(c.k.toUpperCase())}</i>` : ""}${esc(c.n)}</span><em>${esc(c.t)}</em></div>`;
+  });
+  const more = hidden ? `<div class="tr more">${hidden} more${extra ? " · " + extra + " changed" : ""}</div>` : "";
+  const change = tableChanges.get(n.id);
+  const status = change?.whole || "M";
+  const badge = change ? `<span class="status ${status}">${marks[status][1]}</span>` : "";
+  return `<div class="th">${esc(n.name)}${badge}</div>${parts.join("")}${more}`;
 }
 function chgHTML(id) { const c = chg?.get(id); return c ? `<i class="d">+${kilo(c.add)} −${kilo(c.del)}</i>` : ""; }
 // Long file names lose their middle, not their end: the end is where clashing names differ (".../ChangeReplace").
 function fileLabel(n) { return n.kind !== "file" || n.name.length <= 38 ? n.name : n.name.slice(0, 15) + "…" + n.name.slice(-22); }
 function nodeHTML(n) {
-  if (n.kind === "table") return tableHTML(n) + chgHTML(n.id);
+  if (n.kind === "table") return tableHTML(n);
   if (chg?.has(n.id)) return `<b>${esc(fileLabel(n))}</b>${n.kind === "file" || n.kind === "actor" ? "" : `<span class="s">${esc(n.summary)}</span>`}${chgHTML(n.id)}`;
   const count = canOpen(n.id) && !isOpen(n.id) ? `<i class="c">${n.tables ? n.tables + " tables" : kilo(n.files || kids.get(n.id).length)}</i>` : "";
   const sum = n.kind === "file" || n.kind === "actor" ? "" : `<span class="s">${esc(n.summary)}</span>`;
@@ -651,10 +694,10 @@ async function refresh(anchor, focus) {
   setTimeout(() => { svg.classList.remove("hide"); busy = false; }, 440);
 }
 function toggle(id) {
-  if (N.get(id).kind === "table") { if (N.get(id).columns.length > TROWS) { wide.has(id) ? wide.delete(id) : wide.add(id); refresh(id); } return; }
+  if (N.get(id).kind === "table") { if (wide.has(id) || tableRows(N.get(id)).hidden) { wide.has(id) ? wide.delete(id) : wide.add(id); refresh(id); } return; }
   if (!canOpen(id)) return;
-  if (isOpen(id)) { const drop = (x) => { open.delete(x); (kids.get(x) || []).forEach(drop); }; drop(id); if (sel && !visible(sel)) sel = null; refresh(id); }
-  else { open.add(id); refresh(id, id); document.getElementById("hint").style.opacity = 0; }
+  if (isOpen(id)) { const drop = (x) => { autoOpened.delete(x); open.delete(x); (kids.get(x) || []).forEach(drop); }; drop(id); if (sel && !visible(sel)) sel = null; refresh(id); }
+  else { for (const a of chains.get(id)) autoOpened.delete(a); open.add(id); refresh(id, id); document.getElementById("hint").style.opacity = 0; }
   save();
 }
 
@@ -733,7 +776,7 @@ function hover(ev) {
 function showTip(id) {
   const n = N.get(id);
   let meta = "";
-  if (n.kind === "table") meta = `${n.columns.length} columns${n.columns.length > TROWS ? " · Double-click for all" : ""}`;
+  if (n.kind === "table") meta = `${n.columns.length} columns${tableRows(n).hidden ? " · Double-click for all" : ""}`;
   else if (n.kind === "file") meta = n.lines == null ? "" : `${kilo(n.lines)} lines`;
   else if (n.files) meta = `${n.files} file${n.files === 1 ? "" : "s"} · ${kilo(n.lines)} lines`;
   else if (canOpen(id)) meta = `${kids.get(id).length} inside`;
@@ -758,7 +801,7 @@ function fitAll() {
   applyCam(true);
 }
 document.getElementById("fit").onclick = fitAll;
-document.getElementById("reset").onclick = () => { open = new Set([D.root, ...D.open]); sel = null; refresh(); setTimeout(fitAll, 30); };
+document.getElementById("reset").onclick = () => { clearTimeout(pendingExpansion); autoOpened.clear(); open = new Set([D.root, ...D.open]); sel = null; refresh(); setTimeout(fitAll, 30); };
 document.getElementById("tidy").onclick = () => { placed = {}; save(); pos = place(); renderNodes(); renderEdges(); };
 // Keep the timeline clear of the buttons on the right, whatever their width.
 const uiBox = document.getElementById("ui");
@@ -851,10 +894,9 @@ if (H?.reviewMode) {
 function neighbors(f, r) {
   const ids = new Set((r.related || []).map((p) => "f:" + p));
   if (f.n.startsWith("f:")) for (const id of callers.get(f.n) || []) ids.add(id);
-  if (r.kind === "schema") {
-    const table = "t:" + r.subject.split(".")[0];
+  if (r.schema) {
+    const table = "t:" + r.schema.table;
     if (N.has(table)) {
-      ids.add(table);
       for (const id of callers.get(table) || []) ids.add(id);
     }
   }
@@ -904,6 +946,7 @@ function renderReview() {
         <div class="pair"><span>Before</span><code>${esc(r.before || missing)}</code></div>
         <div class="pair"><span>After</span><code>${esc(r.after || "Removed")}</code></div>
         ${r.effect ? "<p><b>Possible impact</b> · " + esc(r.effect) + "</p>" : ""}${refs}
+        ${r.schema && N.get("t:" + r.schema.table)?.kind === "table" ? `<button class="showTable" type="button" data-index="${i}">Show table · ${esc(r.schema.table)}</button>` : ""}
         <button class="evidence" type="button" data-index="${i}"><b>${H.reviewMode === "notes" ? "View file change" : "View diff"} ↗</b><span>${c === comparison ? "" : esc(c.sh) + " · "}${esc(f.p)}</span></button>
       </div></details>`;
   });
@@ -911,9 +954,13 @@ function renderReview() {
   findings.innerHTML = cards.join("") + '<div class="info">' + info.map(esc).join(" ") + "</div>";
   findings.scrollTop = 0;
   findings.onclick = (event) => {
-    const button = event.target.closest("button.evidence");
+    const button = event.target.closest("button[data-index]");
     if (!button) return;
-    const { c, f } = items[+button.dataset.index];
+    const { c, f, r } = items[+button.dataset.index];
+    if (button.classList.contains("showTable")) {
+      diffBox.classList.remove("on");
+      return openChanges(true, "t:" + r.schema.table);
+    }
     if (cs.length > 1) {
       const index = LANES.c.indexOf(c);
       setSpan(index, index);
@@ -922,13 +969,12 @@ function renderReview() {
   };
 }
 for (const button of reviewTabs) button.onclick = () => {
-  view = button.dataset.view;
   sel = null;
-  setSpan(cur.a, cur.b, cur.lane);
-  if (view !== "all" && chg.size && innerWidth > 820) openChanges();
-  else fitAll();
+  setSpan(cur.a, cur.b, cur.lane, button.dataset.view);
 };
+const tableChanges = new Map();
 function computeChanges() {
+  tableChanges.clear();
   if (!cur) { chg = null; span = { add: [], del: [] }; return; }
   chg = new Map(); const addE = new Map(), delE = new Map();
   for (const c of picked()) {
@@ -936,7 +982,20 @@ function computeChanges() {
     const origins = new Set(selected.map((f) => f.n));
     for (const f of selected) {
       if (!N.has(f.n)) continue;
-      for (const id of chains.get(f.n)) {
+      // A migration can touch several tables under the same datastore.
+      // Roll up its line totals only once per ancestor.
+      const affected = new Set(chains.get(f.n));
+      if (view !== "api") for (const { schema } of f.review || []) {
+        if (!schema) continue;
+        const id = "t:" + schema.table;
+        if (N.get(id)?.kind !== "table") continue;
+        for (const a of chains.get(id)) affected.add(a);
+        if (!tableChanges.has(id)) tableChanges.set(id, { columns: new Map() });
+        const change = tableChanges.get(id);
+        if (schema.column) change.columns.set(schema.column, schema);
+        else if (schema.status !== "M") change.whole = schema.status;
+      }
+      for (const id of affected) {
         const v = chg.get(id) || chg.set(id, { add: 0, del: 0, files: new Map() }).get(id);
         v.add += f.add; v.del += f.del;
         const ff = v.files.get(f.p) || v.files.set(f.p, { p: f.p, add: 0, del: 0, st: f.st, commits: [] }).get(f.p);
@@ -958,10 +1017,11 @@ function computeChanges() {
 }
 const fmtDay = (d) => new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const fmtWhen = (d) => new Date(d).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-function setSpan(a, b, lane = "c") {
+function setSpan(a, b, lane = "c", nextView = view, focusTable) {
   document.getElementById("diff").classList.remove("on");
   cur = a == null ? null : { lane, a: Math.min(a, b), b: Math.max(a, b) };
   const previousView = view;
+  view = nextView;
   renderReview();
   computeChanges();
   if (live) {
@@ -1000,7 +1060,9 @@ function setSpan(a, b, lane = "c") {
   } else cap.classList.remove("on");
   document.getElementById("openChg").disabled = !chg?.size;
   renderNodes(); paintSelection();
-  if (previousView !== view) fitAll();
+  if (comparison && (previousView !== view || view !== "all" || autoOpened.size || tableResized())) {
+    openChanges(view !== "all" && (innerWidth > 820 || !!focusTable), focusTable);
+  }
 }
 if (comparison || LANES.c.length || LANES.t.length) {
   if (LANES.t.length) document.body.classList.add("two");
@@ -1032,21 +1094,45 @@ if (comparison || LANES.c.length || LANES.t.length) {
   });
 } else document.getElementById("tl").style.display = "none";
 // Open just enough boxes to show every change: down to files when there are few, to groups otherwise.
-function openChanges() {
-  if (!chg) return;
+function changeParents(files, tables) {
+  const targets = files.length <= 30 ? files : files.map((f) => N.get(f).kind === "file" ? N.get(f).parent : f);
+  // Related callers stay outlined. Only evidence files and changed tables expand their paths.
+  const parents = new Set();
+  for (const id of [...targets, ...tables]) for (const a of chains.get(id).slice(0, -1)) parents.add(a);
+  return parents;
+}
+function tableResized() {
+  return [...pos].some(([id, box]) => N.get(id).kind === "table" && box.h !== size(N.get(id))[1]);
+}
+function openChanges(expand = true, focusTable) {
+  clearTimeout(pendingExpansion);
   if (busy) {
-    const selection = cur;
-    setTimeout(() => { if (cur === selection) openChanges(); }, 100);
+    pendingExpansion = setTimeout(() => openChanges(expand, focusTable), 80);
     return;
   }
-  const selected = new Set(picked().flatMap(selectedChanges).map((f) => f.n));
-  if (view !== "all" && related.size <= 40) for (const id of related) if (!canOpen(id)) selected.add(id);
-  const files = [...selected].filter((id) => N.has(id));
-  const targets = files.length <= 30 ? files : [...new Set(files.map((f) => N.get(f).kind === "file" ? N.get(f).parent : f))];
-  for (const t of targets) for (const a of chains.get(t).slice(0, -1)) open.add(a);
-  refresh(); setTimeout(fitAll, 460);
+  const before = new Set(open);
+  for (const id of autoOpened) open.delete(id);
+  autoOpened.clear();
+  if (expand && chg) {
+    const files = [...new Set(picked().flatMap(selectedChanges).map((f) => f.n))].filter((id) => N.has(id));
+    for (const id of changeParents(files, tableChanges.keys())) {
+      if (open.has(id)) continue;
+      open.add(id);
+      if (comparison) autoOpened.add(id);
+    }
+  }
+  if (sel && !visible(sel)) sel = null;
+  const aim = () => {
+    const box = pos.get(focusTable);
+    if (!box || !tableChanges.has(focusTable)) return fitAll();
+    cam = fitTo(box, 24, 1.65);
+    applyCam(true);
+  };
+  if (!tableResized() && before.size === open.size && [...open].every((id) => before.has(id))) return aim();
+  const selection = cur;
+  refresh().then(() => { if (cur === selection) pendingExpansion = setTimeout(aim, 440); });
 }
-document.getElementById("openChg").onclick = openChanges;
+document.getElementById("openChg").onclick = () => openChanges();
 // The diff card: loaded on first use from diffs.json beside the page.
 async function loadDiffs() {
   if (H?.patches) return H.patches;
@@ -1348,7 +1434,7 @@ function selectionContext() {
   for (const c of picked()) {
     changes.push(c === comparison ? "Net comparison" : c.h + " " + c.s);
     for (const f of selectedChanges(c)) {
-      if (scope !== D.root && !(file ? file === f.p : chains.get(f.n)?.includes(scope))) continue;
+      if (scope !== D.root && !(file ? file === f.p : chg?.get(scope)?.files.has(f.p))) continue;
       changes.push(`${f.st} ${f.p} +${f.add} -${f.del}` + reviewContext(f));
       const patch = H.patches?.[c.h]?.[f.p];
       if (patch && budget > 0) {
@@ -1676,7 +1762,12 @@ addEventListener("keydown", (ev) => { if (ev.key === "Escape") { hideMenu(); if 
 (async () => {
   pos = await layout();
   document.getElementById("load").remove();
-  if (comparison) compare.click();
+  const requestedTable = new URLSearchParams(location.hash.slice(1)).get("table");
+  const table = requestedTable && "t:" + requestedTable;
+  if (comparison && table && N.get(table)?.kind === "table" && comparison.files.some((f) =>
+      f.review?.some((r) => r.schema && "t:" + r.schema.table === table))) {
+    setSpan(0, 0, "comparison", "data", table);
+  } else if (comparison) compare.click();
   else { renderNodes(); paintSelection(); }
   fitAll();
 })();

@@ -68,6 +68,14 @@ Use `http`, `rpc` or `api` for API entries and `schema`, `flow` or `semantics` f
 
 Avoid duplicate findings. To add a possible effect or related paths to an automatic finding, use the identical kind and subject on the same file and revision. The detected values and classification take priority. Compare the summary counts with the patches and inspect flagged partial scans. An empty filter does not establish compatibility. With `--no-diffs`, only model notes are displayed, so keep those free of source excerpts.
 
+### Show changes on tables
+
+For a database change, include a datastore node with `"tables": true` and map the schema and migration files. Keep the initial `open` list at the overview. Leave unrelated callers and consumers closed. Atlas applies common forward SQL column migrations to known tables in path order, skipping `.down.sql` and recognized rollback sections.
+
+For application or ORM changes that the readers miss, use `kind: "schema"` with the exact mapped table name or `table.column` as the subject. For example, a new field in a Prisma model can use `{"kind":"schema","subject":"orders.region","after":"Nullable text","impact":"additive"}` under the changed file in `dataChanges`. Supply only `after` for an addition, only `before` for a removal and both for a modification. Use the database identifiers even when describing effects in another language. Never label a query-only behavior change as a column change.
+
+Check the table and its changed rows on the comparison and the relevant commits. Use **Show table** on a finding to focus the table. For a question about a specific changed table, append `#table=<URL-encoded name>` to the local map link. If the table cannot be mapped, retain the finding and explain the limitation.
+
 ## Build and verify
 
 Use Node 20+, Git and the signed-in Codex CLI. Construct the argument list directly, passing each metadata value as one argument. Summarize the description in one or two short plain-text sentences in the user's language. Leave it out if unclear. Use the original title. For example, from the skill directory:

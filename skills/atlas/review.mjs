@@ -45,7 +45,11 @@ function annotation(row, key, nodes, clean) {
   if (!subject || (!before && !after) || before === after) return;
   const related = Array.isArray(row.related) ? [...new Set(row.related.filter((p) =>
     typeof p === "string" && nodes.has("f:" + p)))].slice(0, 12) : [];
-  return { subject, before, after, kind: row.kind, source: "Analysis",
+  // Explicit schema notes can also identify an exact mapped table or column.
+  const pair = row.kind === "schema" && subject.match(/^(\w+)(?:\.(\w+))?$/);
+  const schema = pair && nodes.get("t:" + pair[1])?.kind === "table" ?
+    { table: pair[1], column: pair[2], status: !before ? "A" : !after ? "D" : "M" } : undefined;
+  return { subject, before, after, kind: row.kind, source: "Analysis", ...(schema && { schema }),
     impact: ["breaking", "additive"].includes(row.impact) ? row.impact : "review",
     effect: clean(row.effect), related };
 }
@@ -73,6 +77,7 @@ export function attachReview({ history, git, model, nodes, redact, noDiffs }) {
       try {
         if ((before && !blobs.has(before)) || (after && !blobs.has(after))) throw Error("Missing blob");
         for (const r of compareContracts(format, blobs.get(before), blobs.get(after))) {
+          if (r.schema) for (const key of ["table", "column", "type"]) r.schema[key] = clean(r.schema[key]);
           rows.push({ ...r, subject: clean(r.subject), before: clean(r.before), after: clean(r.after) });
           if (rows.length > limits.perFile) break;
         }
@@ -84,7 +89,9 @@ export function attachReview({ history, git, model, nodes, redact, noDiffs }) {
       for (const entry of entries) {
         const row = annotation(entry, name, nodes, clean);
         if (!row) continue;
-        const existing = rows.find((r) => r.kind === row.kind && r.subject === row.subject);
+        // A mapped subject such as orders.id can also be written as public.orders.id in SQL.
+        const existing = rows.find((r) => r.kind === row.kind && (r.subject === row.subject ||
+          (row.schema?.column && r.schema?.column === row.schema.column && r.schema.table === row.schema.table)));
         if (existing) Object.assign(existing, { effect: row.effect, related: row.related });
         else rows.push(row);
         if (rows.length > limits.perFile) break;
