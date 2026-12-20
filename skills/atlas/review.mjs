@@ -1,6 +1,6 @@
-// Attach contract changes and evidence-based analysis to the existing file records.
+// Attach SQL changes and evidence-based analysis to the existing file records.
 // A net comparison is read directly. Replaying commits would retain reverted edits.
-import { contractFormat, compareContracts } from "./contracts.mjs";
+import { compareSql } from "./sql.mjs";
 
 const limits = { file: 2 * 1024 * 1024, total: 48 * 1024 * 1024, perFile: 100, rows: 2500 };
 
@@ -53,9 +53,8 @@ function productionData(path, roles) {
   return true;
 }
 
-const kinds = { apiChanges: ["http", "rpc", "api"], dataChanges: ["schema", "flow", "semantics"] };
-function annotation(row, key, nodes, clean) {
-  if (!row || !kinds[key].includes(row.kind)) return;
+function annotation(row, nodes, clean) {
+  if (!row || !["schema", "flow", "semantics"].includes(row.kind)) return;
   const subject = clean(row.subject), before = clean(row.before), after = clean(row.after);
   if (!subject || (!before && !after) || before === after) return;
   const related = Array.isArray(row.related) ? [...new Set(row.related.filter((p) =>
@@ -75,25 +74,25 @@ export function attachReview({ history, git, model, nodes, redact, noDiffs }) {
   for (const c of revisions) {
     const key = c === history.comparison ? c.base + ".." + c.head : c.h;
     for (const f of c.files) {
-      if (f.binary) continue;
-      const data = productionData(f.p, model.dataRoles);
-      const candidate = !noDiffs && contractFormat(f.p);
-      const format = candidate === "SQL" && !data ? null : candidate;
+      if (f.binary || !productionData(f.p, model.dataRoles)) continue;
+      const scan = !noDiffs && /\.sql$/i.test(f.p) && !/\.down\.sql$/i.test(f.p);
+      const notes = model.dataChanges?.[key]?.[f.p];
+      if (!scan && !Array.isArray(notes)) continue;
       const before = f.st !== "A" && c.base + ":" + (f.from || f.p);
       const after = f.st !== "D" && c.head + ":" + f.p;
-      if (format) for (const ref of [before, after]) if (ref) refs.add(ref);
-      jobs.push({ c, f, key, data, format, before, after });
+      if (scan) for (const ref of [before, after]) if (ref) refs.add(ref);
+      jobs.push({ c, f, notes, scan, before, after });
     }
   }
   const blobs = readBlobs(git, refs);
   const clean = (s) => typeof s === "string" && s.trim() ? redact(s.trim()).slice(0, 280) : undefined;
   let remaining = limits.rows;
-  for (const { c, f, key, data, format, before, after } of jobs) {
+  for (const { c, f, notes, scan, before, after } of jobs) {
     const rows = [];
-    if (format && remaining) {
+    if (scan && remaining) {
       try {
         if ((before && !blobs.has(before)) || (after && !blobs.has(after))) throw Error("Missing blob");
-        for (const r of compareContracts(format, blobs.get(before), blobs.get(after))) {
+        for (const r of compareSql(blobs.get(before), blobs.get(after))) {
           if (r.schema) for (const key of ["table", "column", "type"]) r.schema[key] = clean(r.schema[key]);
           for (const col of r.schema?.removedColumns || []) {
             col.n = clean(col.n);
@@ -104,26 +103,21 @@ export function attachReview({ history, git, model, nodes, redact, noDiffs }) {
         }
       } catch { c.reviewPartial = true; }
     }
-    for (const name of Object.keys(kinds)) {
-      if (name === "dataChanges" && !data) continue;
-      const entries = model[name]?.[key]?.[f.p];
-      if (!Array.isArray(entries)) continue;
-      for (const entry of entries) {
-        const row = annotation(entry, name, nodes, clean);
-        if (!row) continue;
-        // A mapped subject such as orders.id can also be written as public.orders.id in SQL.
-        const existing = rows.find((r) => r.kind === row.kind && (r.subject === row.subject ||
-          (row.schema?.column && r.schema?.column === row.schema.column && r.schema.table === row.schema.table)));
-        if (existing) Object.assign(existing, { effect: row.effect, related: row.related });
-        else rows.push(row);
-        if (rows.length > limits.perFile) break;
-      }
+    if (Array.isArray(notes)) for (const entry of notes) {
+      const row = annotation(entry, nodes, clean);
+      if (!row) continue;
+      // A mapped subject such as orders.id can also be written as public.orders.id in SQL.
+      const existing = rows.find((r) => r.kind === row.kind && (r.subject === row.subject ||
+        (row.schema?.column && r.schema?.column === row.schema.column && r.schema.table === row.schema.table)));
+      if (existing) Object.assign(existing, { effect: row.effect, related: row.related });
+      else rows.push(row);
+      if (rows.length > limits.perFile) break;
     }
-    if ((!remaining && format) || rows.length > Math.min(remaining, limits.perFile)) c.reviewPartial = true;
+    if ((!remaining && scan) || rows.length > Math.min(remaining, limits.perFile)) c.reviewPartial = true;
     if (rows.length && remaining) {
       f.review = rows.slice(0, Math.min(remaining, limits.perFile));
       remaining -= f.review.length;
     }
   }
-  history.reviewMode = noDiffs ? "notes" : "contracts";
+  history.reviewMode = noDiffs ? "notes" : "sql";
 }

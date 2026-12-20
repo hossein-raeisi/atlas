@@ -82,7 +82,7 @@
          "skills/atlas/build.mjs",
          "skills/atlas/offline.mjs",
          "skills/atlas/snapshot.mjs",
-         "skills/atlas/contracts.mjs",
+         "skills/atlas/sql.mjs",
          "skills/atlas/review.mjs"
         ]
        },

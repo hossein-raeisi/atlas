@@ -5,68 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareContracts } from "../skills/atlas/contracts.mjs";
-
-test("OpenAPI resolves local schemas and distinguishes required inputs, response fields and removed endpoints", () => {
-  const spec = (required, extra) => JSON.stringify({
-    openapi: "3.0.3",
-    components: { schemas: { Order: { type: "object", required, properties: { id: { type: "integer" } } } } },
-    paths: {
-      "/orders": {
-        post: {
-          requestBody: { content: { "application/json": { schema: { $ref: "#/components/schemas/Order" } } } },
-          responses: { 201: { content: { "application/json": { schema: { type: "object", properties: extra } } } } }
-        }
-      },
-      ...(!required.length ? { "/old": { delete: { responses: { 204: {} } } } } : {})
-    }
-  });
-  const rows = compareContracts("OpenAPI", spec([], {}), spec(["id"], { region: { type: "string", example: "not included" } }));
-  assert.deepEqual(rows.map((r) => [r.subject, r.impact]), [
-    ["POST /orders · Request application/json → id", "breaking"],
-    ["DELETE /old", "breaking"],
-    ["POST /orders · Response 201 application/json → region", "additive"],
-  ]);
-  assert.equal(rows[0].before, "integer · optional");
-  assert.equal(rows[0].after, "integer · required");
-  assert.doesNotMatch(JSON.stringify(rows), /not included/);
-});
-
-test("OpenAPI YAML supports query lists, inline types, comments and response codes", () => {
-  const input = `openapi: 3.0.3
-info:
-  description: |
-    Example POST /shops.
-paths:
-  /shops:
-    post:
-      parameters:
-        - name: zone
-          in: query
-          required: false # optional
-          schema: {type: string}
-      responses:
-        '200':
-          description: ok`;
-  const rows = compareContracts("OpenAPI", input, input.replace("false", "true").replace("200", "202"));
-  assert.deepEqual(rows.map((r) => r.impact), ["breaking", "breaking", "additive"]);
-  assert.equal(rows[0].subject, "POST /shops · query zone");
-  assert.throws(() => compareContracts("OpenAPI", input, "openapi: 3.0.3\npaths: &alias"));
-  assert.deepEqual(compareContracts("OpenAPI", '{"name":"example"}', '{"name":"example2"}'), []);
-});
-
-test("protobuf compares scoped field numbers and RPC signatures, ignoring comments", () => {
-  const input = `message Order { int64 id = 1; message Detail { string text = 1; } }
-  service Shop { rpc Place (Order) returns (Receipt) {} }`;
-  const updated = input.replace("int64", "string").replace("Receipt", "stream Receipt") +
-    "\n// message Skip { int32 x = 1; }\nmessage Receipt { optional string region = 1; }";
-  const rows = compareContracts("Protobuf", input, updated);
-  assert.deepEqual(rows.map((r) => [r.subject, r.impact]), [
-    ["Order #1", "review"], ["Shop.Place", "breaking"], ["Receipt #1", "additive"]
-  ]);
-  assert.equal(rows[0].before, "int64 id");
-  assert.throws(() => compareContracts("Protobuf", input, "message Order {"));
-});
+import { compareSql } from "../skills/atlas/sql.mjs";
 
 test("DDL reviews migration operations separately from table snapshots and ignores rollback instructions", () => {
   const sql = "CREATE TABLE orders (id INTEGER PRIMARY KEY, amount decimal(8,2), buyer TEXT);";
@@ -76,14 +15,14 @@ test("DDL reviews migration operations separately from table snapshots and ignor
     CREATE UNIQUE INDEX order_id ON orders (id);
     -- +goose Down
     ALTER TABLE orders DROP COLUMN district;`;
-  const rows = compareContracts("SQL", sql, after);
+  const rows = compareSql(sql, after);
   assert.deepEqual(rows.map((r) => [r.subject, r.after, r.impact]), [
     ["orders.amount", "DECIMAL(10,2)", "review"], ["orders.buyer", undefined, "breaking"],
     ["orders.district", "ADD TEXT", "review"], ["orders.region", "ALTER SET NOT NULL", "breaking"],
     ["order_id", "CREATE UNIQUE INDEX ON orders (id)", "review"]
   ]);
   assert.doesNotMatch(JSON.stringify(rows), /private/);
-  assert.equal(compareContracts("SQL", null, "ALTER TABLE orders DROP COLUMN buyer;")[0].impact, "breaking");
+  assert.equal(compareSql(null, "ALTER TABLE orders DROP COLUMN buyer;")[0].impact, "breaking");
 });
 
 function project(t, extraFiles = {}) {
@@ -99,15 +38,15 @@ function project(t, extraFiles = {}) {
   git("init", "-q");
   git("config", "user.name", "Atlas");
   git("config", "user.email", "test@example.org");
-  write("service.proto", "service Store { rpc Read (Key) returns (Value); }");
+  write("events.sql", "CREATE TABLE events (id INT, source TEXT);");
   write("obsolete.sql", "CREATE TABLE obsolete (id INT);");
   write("report.py", "total = count(events)");
   write("client.js", "export const version = 1;");
   const base = commit("start");
-  write("service.proto", "service Store {}");
+  write("events.sql", "CREATE TABLE events (id INT);");
   write("internal.sql", "DROP TABLE private_table;");
-  const interim = commit("remove RPC");
-  write("service.proto", "service Store { rpc Read (Key) returns (Value); }");
+  const interim = commit("remove event source");
+  write("events.sql", "CREATE TABLE events (id INT, source TEXT);");
   write("report.py", "total = count(set(events))");
   write("new.sql", "ALTER TABLE orders DROP COLUMN source;");
   git("rm", "-q", "obsolete.sql");
@@ -115,7 +54,7 @@ function project(t, extraFiles = {}) {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     write(file, body);
   }
-  const head = commit("restore RPC and count distinct events");
+  const head = commit("restore event source and count distinct events");
   write("new.sql", "DROP TABLE local_edit;");
   const pair = base + ".." + head;
   const note = { subject: "Events <unique>", kind: "semantics", before: "All events", after: "Distinct events",
@@ -123,8 +62,8 @@ function project(t, extraFiles = {}) {
   const model = {
     name: "Reports", exclude: ["internal.sql"],
     root: { id: "w", name: "World", children: [{ id: "g", name: "All", paths: ["**"] }] },
-    apiChanges: { [interim]: { "service.proto": [{ kind: "rpc", subject: "Store.Read", before: "Method", effect: "Check the client." }] } },
     dataChanges: {
+      [interim]: { "events.sql": [{ kind: "schema", subject: "events.source", before: "TEXT", effect: "Check the report." }] },
       [pair]: { "report.py": [note, { kind: "flow" }], "client.js": [{ ...note, subject: "unchanged note" }] },
       [head]: { "report.py": [{ ...note, kind: "flow" }] },
       [base]: { "report.py": [{ ...note, subject: "stale note" }] }
@@ -152,8 +91,8 @@ test("net review excludes reversions, reads both Git blobs, merges notes and fil
   assert.doesNotMatch(JSON.stringify(history), /private_table|local_edit|stale note|unchanged note|abcdefgh1234/);
   const first = rows(history.commits[0]);
   assert.equal(first.length, 1);
-  assert.equal(first[0].source, "Protobuf");
-  assert.equal(first[0].effect, "Check the client.");
+  assert.equal(first[0].source, "SQL");
+  assert.equal(first[0].effect, "Check the report.");
   assert.equal(first[0].impact, "breaking");
   assert.ok(rows(history.commits[1]).some((r) => r.kind === "flow"));
   assert.deepEqual(rows(render("--commits", "1").comparison), net);
@@ -190,7 +129,7 @@ test("data review keeps production changes and leaves supporting files in the fu
   }
 });
 
-test("no-diffs skips contract extraction and keeps only explicit review notes", (t) => {
+test("no-diffs skips SQL extraction and keeps only explicit review notes", (t) => {
   const { render } = project(t);
   const history = render("--no-diffs");
   assert.equal(history.patches, undefined);
@@ -202,26 +141,24 @@ test("no-diffs skips contract extraction and keeps only explicit review notes", 
 test("review filters count findings, aggregate only matching files and escape authored values", () => {
   const viewer = fs.readFileSync(new URL("../skills/atlas/viewer.html", import.meta.url), "utf8");
   const bindings = viewer.slice(viewer.indexOf("const review = document."), viewer.indexOf("const fmtDay ="));
-  const tabs = ["all", "api", "data"].map((view) => ({
+  const tabs = ["all", "data"].map((view) => ({
     dataset: { view }, span: {}, dot: {}, querySelector(s) { return s === "span" ? this.span : this.dot; }, setAttribute() {}
   }));
   const panel = {}, findings = {};
   const doc = { getElementById: (id) => ({ review: panel, findings, request: { hidden: true } })[id], querySelectorAll: () => tabs };
   panel.style = { setProperty() {} };
   const records = [
-    { n: "f:api", p: "api", add: 8, del: 2, review: [
-      { source: "OpenAPI", kind: "http", subject: "POST /<x>", impact: "breaking", after: "Required" },
-      { source: "Protobuf", kind: "rpc", subject: "Shop.Read", impact: "additive", after: "Method" }
-    ] },
+    { n: "f:docs", p: "docs", add: 8, del: 2 },
     { n: "f:sql", p: "sql", add: 1, del: 0, review: [
+      { source: "SQL", kind: "schema", subject: "orders.<x>", impact: "breaking", before: "TEXT" },
       { source: "Analysis", kind: "semantics", subject: "Buyers", impact: "review", effect: "<script>", before: "All", after: "Unique" }
     ] },
     { n: "f:web", p: "web", add: 3, del: 1 }
   ];
   const check = new Function("document", "records", "ResizeObserver", "addEventListener", `
     ${viewer.match(/^const esc = .*$/m)[0]}
-    const live = false, D = {root:"w", edges:[{s:"f:web", t:"f:api"}]}, H = {reviewMode:"contracts"};
-    const comparison = {h:"comparison", files:records, edges:{add:[["f:api","f:web"]], del:[]}};
+    const live = false, D = {root:"w", edges:[{s:"f:web", t:"f:sql"}]}, H = {reviewMode:"sql"};
+    const comparison = {h:"comparison", files:records, edges:{add:[["f:docs","f:web"],["f:sql","f:web"]], del:[]}};
     const picked = () => [comparison], cur = {}, N = new Map(records.map(f => [f.n, {name:f.p}]));
     const chains = new Map(records.map(f => [f.n, ["w", "group", f.n]]));
     let chg, span, chgMax;
@@ -231,26 +168,24 @@ test("review filters count findings, aggregate only matching files and escape au
       return { total: chg.get("group").add, related: [...related], arrows: span.add.length };
     };
   `)(doc, records, class { observe() {} }, () => {});
-  assert.equal(check("all").total, 12);
-  assert.deepEqual(tabs.map((t) => t.span.textContent), [3, 2, 1]);
+  const all = check("all");
+  assert.equal(all.total, 12);
+  assert.equal(all.arrows, 2);
+  assert.deepEqual(tabs.map((t) => t.span.textContent), [3, 2]);
   assert.equal(tabs[1].dot.hidden, false);
-  const api = check("api");
-  assert.equal(api.total, 8);
-  assert.equal(api.arrows, 1);
-  assert.ok(api.related.includes("f:web"));
-  assert.match(findings.innerHTML, /POST \/&lt;x&gt;/);
   const data = check("data");
   assert.equal(data.total, 1);
-  assert.equal(data.arrows, 0);
+  assert.equal(data.arrows, 1);
+  assert.ok(data.related.includes("f:web"));
+  assert.match(findings.innerHTML, /orders\.&lt;x&gt;/);
   assert.match(findings.innerHTML, /Possible impact.*&lt;script&gt;/);
-  assert.doesNotMatch(findings.innerHTML, /Shop.Read/);
 });
 
 test("a removed SQL definition retains its former columns in one finding without defaults", () => {
   const before = `CREATE TABLE public.archive (
     id UUID PRIMARY KEY, owner INT REFERENCES users(id), label TEXT DEFAULT 'private'
   ); CREATE TABLE current_items (id INT);`;
-  const [row, ...rest] = compareContracts("SQL", before, "CREATE TABLE current_items (id INT);");
+  const [row, ...rest] = compareSql(before, "CREATE TABLE current_items (id INT);");
   assert.equal(rest.length, 0);
   assert.equal(row.schema.table, "archive");
   assert.equal(row.schema.status, "D");
@@ -293,7 +228,7 @@ test("deleted SQL file shows a removed table only in the matching comparison and
     const removed = check(revision);
     assert.deepEqual(removed.children, ["t:current", "t:obsolete"]);
     assert.match(removed.html, /obsolete.*Removed.*marked D.*id.*int/);
-    assert.deepEqual(check(revision, "api"), head);
+    assert.deepEqual(check(null), head);
     assert.deepEqual(check(revision, "all"), removed);
     assert.deepEqual(check(history.commits[0]), head);
     assert.deepEqual(check(null), head);
@@ -357,7 +292,7 @@ test("changing review filters replaces automatic expansion, leaving unrelated an
   const viewer = fs.readFileSync(new URL("../skills/atlas/viewer.html", import.meta.url), "utf8");
   const run = new Function(`
     const chains = new Map([
-      ["api", ["root", "app", "handlers", "routes", "api"]], ["sql", ["root", "app", "db", "migrations", "sql"]],
+      ["report", ["root", "app", "reports", "buyers", "report"]], ["sql", ["root", "app", "db", "migrations", "sql"]],
       ["t:orders", ["root", "app", "db", "schema", "t:orders"]], ["client", ["root", "consumers", "client"]]
     ]);
     const initial = new Set(["root", "app"]);
@@ -378,10 +313,10 @@ test("changing review filters replaces automatic expansion, leaving unrelated an
       return [...open].sort();
     };
   `)();
-  assert.deepEqual(run("api"), ["app", "handlers", "manual", "root"]);
+  assert.deepEqual(run("report"), ["app", "manual", "reports", "root"]);
   // Repeated expansion stops at the same level. Only the table path goes deeper.
   for (let i = 0; i < 2; i++) assert.deepEqual(run("sql"), ["app", "db", "manual", "root", "schema"]);
-  assert.deepEqual(run("api"), ["app", "handlers", "manual", "root"]);
+  assert.deepEqual(run("report"), ["app", "manual", "reports", "root"]);
   assert.deepEqual(run(null), ["app", "manual", "root"]);
 });
 

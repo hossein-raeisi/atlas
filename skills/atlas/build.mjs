@@ -7,7 +7,7 @@
 //
 // The repo is model.repo (relative to the model file), or the folder above .atlas/. The page goes beside the model.
 import { offlineViewer, withChatMarkdown } from "./offline.mjs";
-import { columnMigrations } from "./contracts.mjs";
+import { columnMigrations } from "./sql.mjs";
 import { attachReview } from "./review.mjs";
 import { resolveCommit, snapshot } from "./snapshot.mjs";
 import fs from "node:fs";
@@ -994,8 +994,7 @@ if (args.includes("--summary")) {
     const commits = history.commits.flatMap((c) => c.files);
     const coverage = (rows) => rows.filter((f) => f.change).length + "/" + rows.length;
     const findings = files.flatMap((f) => f.review || []);
-    const dataCount = findings.filter((r) => ["schema", "flow", "semantics"].includes(r.kind)).length;
-    console.log(`review: ${findings.length - dataCount} API changes, ${dataCount} data changes` +
+    console.log(`review: ${findings.length} data changes` +
       (history.comparison.reviewPartial ? " (partial)" : history.reviewMode === "notes" ? " (notes only)" : ""));
     console.log(`change notes: ${coverage(files)} comparison files, ${coverage(commits)} commit files`);
   }
