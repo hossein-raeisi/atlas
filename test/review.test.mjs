@@ -303,10 +303,11 @@ test("changing review filters replaces automatic expansion, leaving unrelated an
   const viewer = fs.readFileSync(new URL("../skills/atlas/viewer.html", import.meta.url), "utf8");
   const run = new Function(`
     const chains = new Map([
-      ["api", ["root", "handlers", "api"]], ["sql", ["root", "migrations", "sql"]],
-      ["t:orders", ["root", "db", "t:orders"]], ["client", ["root", "consumers", "client"]]
+      ["api", ["root", "app", "handlers", "routes", "api"]], ["sql", ["root", "app", "db", "migrations", "sql"]],
+      ["t:orders", ["root", "app", "db", "schema", "t:orders"]], ["client", ["root", "consumers", "client"]]
     ]);
-    const N = chains, open = new Set(["root", "manual"]), autoOpened = new Set();
+    const initial = new Set(["root", "app"]);
+    const N = chains, open = new Set([...initial, "manual"]), autoOpened = new Set();
     const related = new Set(["client"]), cur = {}, chg = new Map(), comparison = {}, pos = new Map();
     const busy = false, sel = null, tableChanges = new Map();
     let pendingExpansion, selected;
@@ -323,10 +324,11 @@ test("changing review filters replaces automatic expansion, leaving unrelated an
       return [...open].sort();
     };
   `)();
-  assert.deepEqual(run("api"), ["handlers", "manual", "root"]);
-  assert.deepEqual(run("sql"), ["db", "manual", "migrations", "root"]);
-  assert.deepEqual(run("api"), ["handlers", "manual", "root"]);
-  assert.deepEqual(run(null), ["manual", "root"]);
+  assert.deepEqual(run("api"), ["app", "handlers", "manual", "root"]);
+  // Repeated expansion stops at the same level. Only the table path goes deeper.
+  for (let i = 0; i < 2; i++) assert.deepEqual(run("sql"), ["app", "db", "manual", "root", "schema"]);
+  assert.deepEqual(run("api"), ["app", "handlers", "manual", "root"]);
+  assert.deepEqual(run(null), ["app", "manual", "root"]);
 });
 
 test("automatic expansion keeps sibling files, tables and edges visible in a changed group", () => {

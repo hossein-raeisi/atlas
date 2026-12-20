@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const viewer = readFileSync(new URL("../skills/atlas/viewer.html", import.meta.url), "utf8");
 const place = new Function("D", "raw", "placed", "open", "isOpen",
+  viewer.slice(viewer.indexOf("const initial ="), viewer.indexOf("let open =")) +
   viewer.slice(viewer.indexOf("function place()"), viewer.indexOf("function tableHTML")) + "return place();");
 
 test("top-level pins can cross the canvas origin and overlap an automatic box", () => {

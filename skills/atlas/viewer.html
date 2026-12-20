@@ -364,7 +364,8 @@ for (const n of D.nodes) if (n.parent) (kids.get(n.parent) || kids.set(n.parent,
 const chain = (id) => { const c = []; for (let n = N.get(id); n; n = N.get(n.parent)) c.unshift(n.id); return c; };
 const chains = new Map(D.nodes.map((n) => [n.id, chain(n.id)]));
 const KEY = "atlas:" + D.name;
-let open = new Set([D.root, ...D.open]);
+const initial = new Set([D.root, ...D.open]);
+let open = new Set(initial);
 const autoOpened = new Set(); // preserve the initial layout and boxes opened by hand
 let pendingExpansion;
 // Boxes always start closed. What's remembered is where you put things: positions relative to the parent box.
@@ -458,7 +459,6 @@ async function layout() { raw = await elk.layout(graph()); return place(); }
 // ELK's positions, overridden by hand placements; an open box grows to hold whatever was dragged past its edge.
 function place() {
   // Initial positions apply only in the overview. Let ELK make room for expanded boxes.
-  const initial = new Set([D.root, ...D.open]);
   const overview = open.size === initial.size && D.open.every((id) => open.has(id)) ? D.overview : null;
   const rel = new Map();
   (function fit(n) {
@@ -801,7 +801,7 @@ function fitAll() {
   applyCam(true);
 }
 document.getElementById("fit").onclick = fitAll;
-document.getElementById("reset").onclick = () => { clearTimeout(pendingExpansion); autoOpened.clear(); open = new Set([D.root, ...D.open]); sel = null; refresh(); setTimeout(fitAll, 30); };
+document.getElementById("reset").onclick = () => { clearTimeout(pendingExpansion); autoOpened.clear(); open = new Set(initial); sel = null; refresh(); setTimeout(fitAll, 30); };
 document.getElementById("tidy").onclick = () => { placed = {}; save(); pos = place(); renderNodes(); renderEdges(); };
 // Keep the timeline clear of the buttons on the right, whatever their width.
 const uiBox = document.getElementById("ui");
@@ -1093,12 +1093,19 @@ if (comparison || LANES.c.length || LANES.t.length) {
     if (ev.key === "ArrowRight" && cur) { if (cur.lane === L && cur.b >= last) setSpan(null); else { const i = cur.lane === L ? cur.b + 1 : 0; setSpan(i, i, L); el.children[i]?.scrollIntoView({ inline: "nearest" }); } }
   });
 } else document.getElementById("tl").style.display = "none";
-// Open just enough boxes to show every change: down to files when there are few, to groups otherwise.
 function changeParents(files, tables) {
-  const targets = files.length <= 30 ? files : files.map((f) => N.get(f).kind === "file" ? N.get(f).parent : f);
-  // Related callers stay outlined. Only evidence files and changed tables expand their paths.
   const parents = new Set();
-  for (const id of [...targets, ...tables]) for (const a of chains.get(id).slice(0, -1)) parents.add(a);
+  for (const id of files) {
+    // Keep history's file view for small selections. In comparisons, expand one
+    // level from the original overview so repeated clicks never drill further.
+    const target = !comparison && files.length > 30 && N.get(id).kind === "file" ? N.get(id).parent : id;
+    for (const a of chains.get(target).slice(0, -1)) {
+      parents.add(a);
+      if (comparison && !initial.has(a)) break;
+    }
+  }
+  // Reveal changed columns even when the datastore is nested more deeply.
+  for (const id of tables) for (const a of chains.get(id).slice(0, -1)) parents.add(a);
   return parents;
 }
 function tableResized() {
