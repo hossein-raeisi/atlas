@@ -70,7 +70,7 @@ Avoid duplicate findings. To add a possible effect or related paths to an automa
 
 ### Show changes on tables
 
-For a database change, include a datastore node with `"tables": true` and map the schema and migration files. Keep the initial `open` list at the overview. Leave unrelated callers and consumers closed. Atlas applies common forward SQL column migrations to known tables in path order, skipping `.down.sql` and recognized rollback sections.
+For a database change, include a datastore node with `"tables": true` and map the schema and migration files. Keep the initial `open` list at the overview. Leave unrelated callers and consumers closed. Verify that automatically expanded groups show only files and tables matching the active filter. Rebuild previews with the installed skill when refreshing a comparison, including when reusing a cached model. Atlas applies common forward SQL column migrations to known tables in path order, skipping `.down.sql` and recognized rollback sections.
 
 For application or ORM changes that the readers miss, use `kind: "schema"` with the exact mapped table name or `table.column` as the subject. For example, a new field in a Prisma model can use `{"kind":"schema","subject":"orders.region","after":"Nullable text","impact":"additive"}` under the changed file in `dataChanges`. Supply only `after` for an addition, only `before` for a removal and both for a modification. Use the database identifiers even when describing effects in another language. Never label a query-only behavior change as a column change.
 

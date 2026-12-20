@@ -272,7 +272,9 @@ test("changing review filters replaces automatic expansion, leaving unrelated an
       ["t:orders", ["root", "db", "t:orders"]], ["client", ["root", "consumers", "client"]]
     ]);
     const N = chains, open = new Set(["root", "manual"]), autoOpened = new Set();
-    const related = new Set(["client"]), cur = {}, chg = {}, comparison = {}, pos = new Map();
+    const related = new Set(["client"]), cur = {}, chg = new Map(), comparison = {}, pos = new Map();
+    const kids = new Map([["handlers", ["api", "helper"]], ["migrations", ["sql", "old"]], ["db", ["t:orders", "t:other"]]]);
+    ${viewer.match(/^const showChild = .*$/m)[0]}
     const busy = false, sel = null, tableChanges = new Map();
     let pendingExpansion, selected;
     const picked = () => [{ files: [{n:selected}] }], selectedChanges = c => c.files;
@@ -280,8 +282,10 @@ test("changing review filters replaces automatic expansion, leaving unrelated an
     ${viewer.slice(viewer.indexOf("function changeParents("), viewer.indexOf('document.getElementById("openChg").onclick'))}
     return (file) => {
       selected = file;
+      chg.clear();
+      if (file) chg.set(file, {});
       tableChanges.clear();
-      if (file === "sql") tableChanges.set("t:orders", {});
+      if (file === "sql") { tableChanges.set("t:orders", {}); chg.set("t:orders", {}); }
       openChanges(!!file);
       return [...open].sort();
     };
@@ -290,4 +294,32 @@ test("changing review filters replaces automatic expansion, leaving unrelated an
   assert.deepEqual(run("sql"), ["db", "manual", "migrations", "root"]);
   assert.deepEqual(run("api"), ["handlers", "manual", "root"]);
   assert.deepEqual(run(null), ["manual", "root"]);
+});
+
+test("the layout inside a changed group contains only matching files, tables and edges", () => {
+  const viewer = fs.readFileSync(new URL("../skills/atlas/viewer.html", import.meta.url), "utf8");
+  const layout = new Function("matches", "manual", `
+    const D = { root: "root", edges: [
+      { s: "migration", t: "orders", w: 3 },
+      { s: "migration", t: "users", w: 3 },
+      { s: "helper", t: "users", w: 3 }
+    ] };
+    const kids = new Map([["root", ["db", "web"]], ["db", ["migration", "helper", "users", "orders"]]]);
+    const chains = new Map([["root", ["root"]], ["db", ["root", "db"]], ["web", ["root", "web"]]]);
+    for (const id of kids.get("db")) chains.set(id, ["root", "db", id]);
+    const N = new Map([...chains.keys()].map(id => [id, { id }]));
+    const open = new Set(["root", "db"]), autoOpened = new Set(manual ? [] : ["db"]);
+    const chg = new Set(["db", ...matches]), size = () => [100, 100];
+    ${viewer.slice(viewer.indexOf("const canOpen ="), viewer.indexOf("const rep ="))}
+    ${viewer.slice(viewer.indexOf("function graph()"), viewer.indexOf("const world = document"))}
+    const g = graph();
+    const db = g.children.find(c => c.id === "db");
+    return { overview: g.children.map(c => c.id), children: db.children.map(c => c.id),
+      edges: db.edges.map(e => e.id), helperVisible: visible("helper") };
+  `);
+  assert.deepEqual(layout(["migration", "orders"], false), {
+    overview: ["db", "web"], children: ["migration", "orders"], edges: ["migration>orders"], helperVisible: false
+  });
+  assert.deepEqual(layout(["helper"], false).children, ["helper"]);
+  assert.deepEqual(layout(["migration", "orders"], true).children, ["migration", "helper", "users", "orders"]);
 });
