@@ -597,10 +597,18 @@ function summaryOf(f, text) {
 // 5. Edges: file -> file, file -> outside service, plus the model's own links.
 const externals = [...nodes.values()].filter((n) => n.detect);
 const fileEdges = new Map();
-const addEdge = (s, t, label, w = 1) => {
+const addEdge = (s, t, label, w = 1, rpcs) => {
   if (!s || !t || s === t) return;
   const k = s + "|" + t, e = fileEdges.get(k) || fileEdges.set(k, { s, t, w: 0, labels: new Set() }).get(k);
   e.w += w; if (label) e.labels.add(label);
+  if (rpcs?.length) {
+    e.contracts ??= [];
+    for (const id of rpcs) {
+      if (nodes.get(id)?.kind !== "rpc") throw new Error("Unknown RPC on link: " + id);
+      e.contracts.push({ id, label: label || "RPC" });
+    }
+  }
+  return e;
 };
 const fid = (f) => "f:" + f;
 const labelFor = (from, to) => { for (const r of model.labels || []) if (globRe(r.from).test(from) && globRe(r.to).test(to) && (!r.contains || src.get(from).includes(r.contains))) return r.label; return null; };
@@ -649,11 +657,14 @@ for (const f of files) {
     for (const [r, name] of repoOf) if (new RegExp(`\\b${r}\\b`).test(text) && tables.get(name).file !== f) addEdge(fid(f), tid(name), "JPA");
   }
 }
+const rpcSchemas = model.rpcServices?.length
+  ? (await import("./rpc.mjs")).rpcGraph(model.rpcServices, nodes, fileSet, addEdge)
+  : undefined;
 const refOf = (r) => (nodes.has(r) ? r : fileSet.has(r) ? fid(r) : null);
 for (const l of model.links || []) {
   const s = refOf(l.from), tos = l.to.includes("*") ? files.filter((f) => globRe(l.to).test(f)).map(fid) : [refOf(l.to)];
   if (!s) warnings.push(`link from unknown "${l.from}"`);
-  for (const t of tos) if (t) addEdge(s, t, l.label, l.weight || 10); else warnings.push(`link to unknown "${l.to}"`);
+  for (const t of tos) if (t) addEdge(s, t, l.label, l.weight || 10, l.rpcs); else warnings.push(`link to unknown "${l.to}"`);
   if (nodes.has(l.from)) usedExternal.add(l.from); if (nodes.has(l.to)) usedExternal.add(l.to);
 }
 
@@ -743,6 +754,9 @@ if (tables.size) {
     store.tables = tables.size;
   }
 }
+const rpcFlows = model.rpcFlows?.length
+  ? (await import("./rpc.mjs")).fieldFlows(model.rpcFlows, rpcSchemas, nodes, addEdge)
+  : undefined;
 // a file that reaches named tables doesn't also need an arrow to the schema file that declares them
 const toTables = new Set([...fileEdges.values()].filter((e) => e.t.startsWith("t:")).map((e) => e.s));
 for (const e of [...fileEdges.values()]) if ((!nodes.has(e.s) || !nodes.has(e.t)) || (toTables.has(e.s) && drizzleFiles.has(e.t.slice(2)))) fileEdges.delete(e.s + "|" + e.t);
@@ -948,8 +962,8 @@ if (!codex && !head && !args.includes("--no-source") && model.source !== false) 
 const data = {
   name: model.name, codex: codex || undefined, theme: model.theme, generated: new Date().toISOString().slice(0, 10),
   root: model.root.id, open: model.open || [], overview: model.overview, history, source: source ? "source.json" : null,
-  nodes: [...nodes.values()],
-  edges: [...fileEdges.values()].map((e) => ({ s: e.s, t: e.t, w: e.w, l: [...e.labels] })),
+  rpcSchemas, rpcFlows, nodes: [...nodes.values()],
+  edges: [...fileEdges.values()].map((e) => ({ s: e.s, t: e.t, w: e.w, l: [...e.labels], contracts: e.contracts, flow: e.flow })),
 };
 const patchData = history?.diffs && JSON.stringify(diffs, (k, v) => typeof v === "string" ? redact(v) : v);
 if (patchData && (base || codex)) {

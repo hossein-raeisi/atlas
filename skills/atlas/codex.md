@@ -15,6 +15,10 @@ Use `git ls-tree -r --name-only <head>` and sample manifests, entry points and d
 
 Use an existing model as a starting point, preserving its deliberate exclusions. Keep the model and outputs in a dedicated private directory outside the checkout (for example under `~/.cache/atlas/maps/` with a unique directory per project and request). Use an explicit absolute `--repo`. Keep a system's containers visible initially by listing the root and system IDs in `open`. Optionally set `overview` to a map of node IDs to parent-relative `{"x":40,"y":70}` positions for a crowded initial layout.
 
+## Show RPC changes
+
+For changes to protobuf APIs or their pinned dependencies, follow [RPC boxes](SKILL.md#rpc-boxes) when the contracts are available. Compare the exact base and head versions. Trace verified writes from changed request fields to table columns and add [field flows](SKILL.md#request-fields-written-to-storage). Distinguish direct changes from changes inherited through imported types. Omit unverified mappings and explain any missing contracts. Keep private descriptors and generated comparisons outside the checkout.
+
 ## Describe each changed file
 
 For a PR, MR or branch comparison, read the net patch and each displayed commit’s first-parent patch. Write one short plain-text sentence per changed file in the user’s language. Say what behavior, configuration or test changed. Avoid generic file descriptions, copied code, secrets and guesses. Keep the file’s usual purpose in `notes`.
