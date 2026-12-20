@@ -319,10 +319,69 @@ svg#edges.hide{opacity:0}
  .comparing #ui button,.comparing #theme{font-size:12px;padding:0 7px}
  .comparing #zin{margin-right:0}
  .comparing #cap{gap:6px}.comparing #cap b{max-width:33%}#reviewTabs button{white-space:normal}}
+.k-rpc{padding:0;border-radius:6px}
+.n.k-rpc{z-index:51!important}
+.hist .n.k-rpc.sel:not(.open){opacity:1}
+#ui:has(#rpcOpen){flex-wrap:wrap;justify-content:flex-end}
+.k-rpc .th{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.k-rpc .th small{font:500 11px Inter,sans-serif}
+.rpcLabel{font:600 12px/25px Inter,sans-serif;padding:0 10px;color:var(--mute);background:color-mix(in srgb,var(--line) 5%,var(--card));display:flex;justify-content:space-between;gap:6px}
+.rpcLabel span{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rpcDialog{width:min(1380px,96vw);height:92vh;max-height:96vh;padding:0;background:var(--bg);color:var(--ink);border:1px solid var(--mute);border-radius:12px;overscroll-behavior:contain}
+#rpcDialog::backdrop{background:#0007}
+#rpcDialog header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--mute);display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;z-index:1}
+#rpcDialog header b{margin-right:auto}
+#rpcDialog button{background:var(--card);color:var(--ink);font:500 13px Inter,sans-serif;border:1px solid var(--mute);padding:6px 9px;border-radius:6px;cursor:pointer}
+#rpcDialog button:hover,#rpcDialog button[aria-pressed=true]{color:var(--bg);background:var(--ink)}
+#rpcGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,289px),1fr));grid-auto-rows:4px;gap:0 16px;align-items:start;padding:16px;background:radial-gradient(color-mix(in srgb,var(--line) 12%,transparent) .8px,transparent 1px) 0 0/16px 16px}
+#rpcGrid article{scroll-margin:86px;background:var(--card);border:1px solid var(--mute);min-width:0;overflow:hidden}
+#rpcGrid .tr{font-size:13px;line-height:23px;flex-wrap:wrap;gap:0 6px;white-space:normal;overflow-wrap:anywhere}
+#rpcGrid .tr em{max-width:none;color:var(--mute);flex:0 1 auto}
+#rpcGrid .th{font-size:15px;white-space:normal;line-height:1.3;padding:10px;overflow-wrap:anywhere}
+#rpcGrid details{padding:0}
+#rpcGrid summary{cursor:pointer;list-style:none}
+#rpcGrid summary em{color:var(--acc)}
+#rpcGrid summary em:after{content:" ＋"}
+#rpcGrid details[open]>summary em:after{content:" −"}
+#rpcGrid details>div{border-left:2px solid var(--mint);margin:4px 0 4px 10px}
+#rpcGrid footer{display:flex;gap:6px;flex-wrap:wrap;padding:8px 10px;border-top:1px solid color-mix(in srgb,var(--line) 15%,transparent)}
+#rpcGrid footer button{font-size:12px;padding:4px 7px}
+#rpcGrid p,#rpcInfo{margin:0;padding:8px 10px;color:var(--mute);font:13px/1.4 Inter,sans-serif}
+#rpcInfo{padding:12px 16px 0;overflow-wrap:anywhere}
+.k-rpc .tr[data-change]{background:color-mix(in srgb,var(--mint) 52%,var(--card));font-weight:600}
+.k-rpc .tr[data-change] span:before{content:attr(data-mark);color:var(--acc)}
+.k-rpc .th .rpcStatus{font-weight:700;padding:2px 5px;background:var(--card);border-radius:4px}
+.rpcEdge.changed rect{stroke-width:2.4}
+.rpcEdge{pointer-events:all;cursor:pointer;outline:none}
+.rpcEdge rect{fill:var(--mint);stroke:var(--acc);stroke-width:1.4}
+.rpcEdge text{fill:var(--ink);font:600 14px Inter,sans-serif;user-select:none}
+.rpcEdge:hover rect,.rpcEdge:focus-visible rect,.rpcEdge.active rect{stroke:var(--ink);stroke-width:2.6}
+#rpcDialog.edgeView{position:fixed;inset:auto;margin:0;width:min(382px,calc(100vw - 24px));max-height:calc(100vh - 24px);height:auto;box-shadow:0 8px 32px #0003}
+#rpcDialog.edgeView::backdrop{background:#0001}
+#rpcDialog.edgeView #rpcGrid{display:flex;flex-direction:column;gap:12px;padding:10px;align-items:stretch}
+#rpcDialog.edgeView article{flex-shrink:0;scroll-margin:108px}
+#flowControls{display:flex;gap:6px;flex-wrap:wrap}
+#flowControls:empty,#rpcGrid footer:empty{display:none}
+#rpcDialog.flowView{height:fit-content;width:min(1200px,96vw)}
+#rpcDialog.flowView #rpcGrid{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:auto;gap:36px;padding:24px}
+#rpcDialog.flowView article{position:relative;overflow:visible}
+#rpcDialog.flowView article+article:before{content:"→";position:absolute;left:-36px;top:40%;width:36px;text-align:center;font-size:24px;color:var(--acc)}
+#rpcDialog.flowView p,#rpcDialog.flowView .tr span{overflow-wrap:anywhere}
+#rpcDialog.flowView summary{padding:10px;color:var(--mute);font:13px Inter,sans-serif}
+#rpcDialog.flowView .flowField{background:color-mix(in srgb,var(--acc) 14%,var(--card));box-shadow:inset 3px 0 var(--acc);font-weight:700}
+@media(max-width:960px){
+ #rpcDialog.flowView #rpcGrid{grid-template-columns:1fr;padding:14px}
+ #rpcDialog.flowView article+article:before{content:"↓";left:calc(50% - 18px);top:-36px;line-height:36px}
+}
+#rpcJump{width:100%;font:inherit;padding:5px;background:var(--card);color:var(--ink);border:1px solid var(--mute);border-radius:5px}
 </style>
 </head>
 <body>
 <div id="load">Laying out…</div>
+<dialog id="rpcDialog" aria-labelledby="rpcTitle" closedby="any">
+  <header><b id="rpcTitle">RPCs</b><span id="flowControls"></span><button type="button" id="rpcNames" aria-pressed="false">JSON names</button><button type="button" id="rpcClose">Close</button><select hidden id="rpcJump" aria-label="Jump to RPC"></select></header>
+  <p id="rpcInfo"></p><div id="rpcGrid"></div>
+</dialog>
 <details id="request" hidden open><summary></summary><p hidden></p><a hidden target="_blank" rel="noopener noreferrer">Open request ↗</a></details>
 <aside id="review" hidden aria-label="Change review">
   <div id="reviewTabs" role="group" aria-label="Filter changes">
@@ -386,6 +445,252 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const shq = (s) => (/^[\w@%+=:,.\/^-]+$/.test(String(s)) ? String(s) : "'" + String(s).replace(/'/g, "'\\''") + "'");
 const kilo = (n) => (n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "k" : String(n));
 
+// RPC nodes use the same two-column rows as SQL tables. The inspector always
+// describes the head contract, even when a historical commit is selected.
+const rpcNodes = D.nodes.filter(n => n.kind === "rpc");
+// Pack variable-height cards without moving the other columns when a type opens.
+const rpcSizes = rpcNodes.length && new ResizeObserver(entries => {
+  for (const { target } of entries) target.style.gridRowEnd = "span " + Math.ceil((target.offsetHeight + 16) / 4);
+});
+const rpcDialog = document.getElementById("rpcDialog"), rpcGrid = document.getElementById("rpcGrid");
+const rpcNames = document.getElementById("rpcNames");
+function rpcRows(schema, ref, inspect, ancestors = [], base = false) {
+  const rows = (base ? schema.base : schema).types[ref];
+  if (!rows.length) return '<div class="tr more">{} · No fields</div>';
+  return rows.map(f => {
+    const recursive = ancestors.includes(f.ref) || f.ref === ref;
+    const change = f.change ? ` data-change="${esc(f.change)}" title="${esc(f.change)} in this comparison"` : "";
+    const tag = f.tag && inspect ? " · #" + f.tag : "";
+    const mark = f.change === "Added" ? "+ " : f.change ? "~ " : "";
+    const row = `<div class="tr"${change}><span data-mark="${mark}" data-proto="${esc(f.name)}" data-json="${esc(f.json || f.name)}">${esc(f.name)}</span><em>${esc(f.type)}${esc(tag)}${recursive ? " ↩" : ""}</em></div>`;
+    if (!inspect || !f.ref || recursive) return row;
+    return `<details data-schema="${D.rpcSchemas.indexOf(schema)}" data-ref="${esc(f.ref)}" data-path="${esc([...ancestors, ref].join(" "))}"><summary>${row}</summary></details>`;
+  }).join("");
+}
+function rpcHTML(n, inspect = false, base = false) {
+  const schema = D.rpcSchemas[n.schema];
+  const method = base && n.before ? n.before : n;
+  const section = (name, ref, stream) =>
+    `<div class="rpcLabel">${name}<span title="${esc(ref)}">${stream ? "stream " : ""}${esc(ref.split(".").pop())}</span></div>` +
+    rpcRows(schema, ref, inspect, [], base);
+  const title = D.rpcSchemas.length > 1 ? schema.name + "/" + n.name : n.name;
+  const status = base ? "Before" : n.change;
+  const tag = status ? `<small class="rpcStatus">${esc(status)}</small>` : `<small>${esc(n.access)}</small>`;
+  return `<div class="th">${esc(title)}${tag}</div>` +
+    (inspect && n.summary && !base ? `<p>${esc(n.summary)}</p>` : "") +
+    section("Request", method.request, method.clientStream) + section("Response", method.response, method.serverStream);
+}
+function rpcFieldNames(root) {
+  const json = rpcNames.getAttribute("aria-pressed") === "true";
+  for (const field of root.querySelectorAll("[data-proto]")) field.textContent = json ? field.dataset.json : field.dataset.proto;
+}
+rpcGrid.addEventListener("toggle", ev => {
+  const d = ev.target;
+  if (!d.dataset.ref || !d.open || d.children.length > 1) return;
+  const body = document.createElement("div");
+  body.innerHTML = rpcRows(D.rpcSchemas[d.dataset.schema], d.dataset.ref, true, d.dataset.path.split(" "), !!d.closest(".rpcBefore"));
+  rpcFieldNames(body);
+  d.append(body);
+}, true);
+const flows = D.rpcFlows || [];
+const flowMethods = new Set(flows.map(f => f.rpc));
+const rpcRank = n => flowMethods.has(n.id) ? 2 : n.change ? 1 : 0;
+function openRPCs(focus, edge) {
+  rpcDialog.classList.remove("flowView");
+  document.getElementById("flowControls").replaceChildren();
+  rpcNames.hidden = false;
+  const methods = (edge ? edge.ids.map(id => N.get(id)) : [...rpcNodes]).sort((a,b) => rpcRank(b) - rpcRank(a));
+  rpcDialog.classList.toggle("edgeView", !!edge);
+  rpcDialog.style.removeProperty("top");
+  rpcDialog.style.removeProperty("left");
+  rpcDialog.style.removeProperty("max-height");
+  document.getElementById("rpcTitle").textContent = edge ? edge.label + " · " + methods.length : "RPCs";
+  const jump = document.getElementById("rpcJump");
+  jump.setAttribute("aria-label", "Jump to RPC");
+  jump.hidden = !edge || methods.length < 2;
+  jump.replaceChildren(new Option("Jump to method…", ""), ...methods.map((n, i) => new Option(n.name + (n.change ? " · " + n.change : ""), String(i))));
+  jump.onchange = () => {
+    if (jump.value !== "") rpcGrid.children[Number(jump.value)].scrollIntoView({ block: "start" });
+    jump.value = "";
+  };
+  const versions = D.rpcSchemas.map(s => [s.name, [s.base?.version, s.version].filter(Boolean).join(" → "),
+    s.base?.removed.length && "Removed: " + s.base.removed.join(", ")].filter(Boolean).join(" · "));
+  const stats = rpcCounts(methods);
+  document.getElementById("rpcInfo").textContent = edge
+    ? edge.route + " · " + (stats || "Head contracts")
+    : versions.join(" / ") + " — " + (stats || "Head contract") + ". Select ＋ for nested fields. ↩ marks a recursive type.";
+  rpcSizes.disconnect();
+  rpcGrid.replaceChildren();
+  for (const n of methods) {
+    const card = document.createElement("article");
+    card.className = "k-table k-rpc";
+    card.innerHTML = rpcHTML(n, true);
+    const footer = document.createElement("footer");
+    if (n.before) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Before MR";
+      b.onclick = () => {
+        const base = card.classList.toggle("rpcBefore");
+        card.innerHTML = rpcHTML(n, true, base);
+        rpcFieldNames(card);
+        card.append(footer);
+        b.textContent = base ? "After MR" : "Before MR";
+        b.focus({ preventScroll: true });
+      };
+      footer.append(b);
+    }
+    function action(label, handler) {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = label;
+      b.onclick = () => { rpcDialog.close(); handler(); };
+      footer.append(b);
+    }
+    if (flowMethods.has(n.id)) action("Field flow", () =>
+      openFlow(flows.find(f => f.rpc === n.id), card.classList.contains("rpcBefore")));
+    action("Show on map", () => focusMappedNode(n.id));
+    if (n.implementation && selectedFile(n.implementation).length)
+      action("Implementation diff", () => showDiff(n.implementation));
+    card.append(footer);
+    rpcGrid.append(card);
+    if (!edge) rpcSizes.observe(card);
+  }
+  rpcFieldNames(rpcGrid);
+  rpcDialog.showModal();
+  rpcDialog.scrollTop = 0;
+  if (edge) {
+    const anchor = edge.button.getBoundingClientRect();
+    const width = rpcDialog.offsetWidth;
+    const left = anchor.right + 10 + width <= innerWidth - 12 ? anchor.right + 10 : anchor.left - width - 10;
+    const h = Math.min(620, innerHeight - 24);
+    rpcDialog.style.maxHeight = h + "px";
+    rpcDialog.style.left = Math.max(12, Math.min(innerWidth - width - 12, left)) + "px";
+    rpcDialog.style.top = Math.max(12, Math.min(innerHeight - h - 12, anchor.top - 42)) + "px";
+    edge.button.classList.add("active");
+    rpcDialog.addEventListener("close", () => edge.button.classList.remove("active"), { once: true });
+  }
+  if (focus) {
+    const card = rpcGrid.children[methods.findIndex(n => n.id === focus)];
+    card.style.outline = "2px solid var(--acc)";
+    requestAnimationFrame(() => requestAnimationFrame(() => card.scrollIntoView({ block: "center" })));
+  }
+}
+async function focusMappedNode(id) {
+  if (busy) return setTimeout(() => focusMappedNode(id), 80);
+  for (const ancestor of chains.get(id).slice(0, -1)) {
+    open.add(ancestor);
+    autoOpened.delete(ancestor);
+  }
+  sel = id;
+  await refresh();
+  cam = fitTo(pos.get(id), 36, 1.4);
+  applyCam(true);
+}
+if (rpcNodes.length) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = "RPCs · " + rpcNodes.length;
+  b.id = "rpcOpen";
+  b.onclick = () => openRPCs();
+  document.getElementById("ui").prepend(b);
+  document.getElementById("rpcClose").onclick = () => rpcDialog.close();
+  rpcDialog.onkeydown = ev => ev.stopPropagation();
+  rpcNames.onclick = () => {
+    rpcNames.setAttribute("aria-pressed", rpcNames.getAttribute("aria-pressed") !== "true");
+    rpcFieldNames(rpcGrid);
+  };
+}
+// A flow compares the same two endpoints as its contract. A timeline
+// selection must not silently change the diff behind an evidence button.
+function openFlow(flow = flows[0], before = false) {
+  const n = N.get(flow.rpc), table = N.get("t:" + flow.table);
+  const column = table.columns.find(c => c.n === flow.column);
+  const prior = before && flow.before;
+  rpcSizes.disconnect();
+  rpcDialog.classList.remove("edgeView");
+  rpcDialog.classList.add("flowView");
+  rpcDialog.removeAttribute("style");
+  rpcNames.hidden = true;
+  document.getElementById("rpcTitle").textContent = "Field flow";
+  const controls = document.getElementById("flowControls");
+  controls.replaceChildren();
+  function button(parent, label, action) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.onclick = action;
+    parent.append(b);
+    return b;
+  }
+  if (flow.before) {
+    for (const [label, base] of [["Before MR", true], ["After MR", false]]) {
+      button(controls, label, () => openFlow(flow, base)).setAttribute("aria-pressed", String(!!prior === base));
+    }
+  }
+  button(controls, "All RPCs", () => openRPCs(n.id));
+  const jump = document.getElementById("rpcJump");
+  jump.hidden = flows.length < 2;
+  jump.setAttribute("aria-label", "Choose field flow");
+  jump.replaceChildren(...flows.map(f => new Option(f.rpc.slice(4) + " · " + f.field + " → " + f.table + "." + f.column)));
+  jump.selectedIndex = flows.indexOf(flow);
+  jump.onchange = () => openFlow(flows[jump.selectedIndex], !!prior);
+  document.getElementById("rpcInfo").textContent = flow.field + " → " + flow.table + "." + flow.column;
+  rpcGrid.replaceChildren();
+  function panel(html) {
+    const box = document.createElement("article");
+    box.className = "k-table k-rpc";
+    box.innerHTML = html;
+    const footer = document.createElement("footer");
+    box.append(footer);
+    rpcGrid.append(box);
+    return footer;
+  }
+  function evidence(footer, path, label) {
+    if (!path || !comparison?.files.some(f => f.p === path)) return;
+    button(footer, label, () => {
+      rpcDialog.close();
+      setSpan(0, 0, "comparison", "all");
+      showDiff(path);
+    });
+  }
+  const absent = prior && n.change === "Added";
+  const request = panel(absent ? '<div class="th">' + esc(n.name) + '</div><p>Method absent</p>'
+    : rpcHTML(n, false, !!prior));
+  if (!prior) {
+    const field = [...request.parentElement.querySelectorAll("[data-proto]")].find(el => el.dataset.proto === flow.field);
+    field.parentElement.classList.add("flowField");
+    const tag = D.rpcSchemas[n.schema].types[n.request].find(f => f.name === flow.field).tag;
+    if (tag) field.nextElementSibling.textContent += " · #" + tag;
+  }
+  evidence(request, flow.dependency, "Dependency diff");
+  const row = (name, type, active) =>
+    `<div class="tr${active ? " flowField" : ""}"><span>${esc(name)}</span><em>${esc(type)}</em></div>`;
+  const handler = panel('<div class="th">Handler</div>' +
+    (prior ? "" : row(flow.binding, "", true)) +
+    '<p>' + esc(prior ? prior.summary : flow.summary || n.summary) + '</p>');
+  evidence(handler, n.implementation, "Implementation diff");
+  evidence(handler, flow.query, "Query diff");
+  const others = table.columns.filter(c => c !== column);
+  const storage = panel('<div class="th">' + esc(table.name) + '</div>' +
+    (prior && prior.columnType === null ? '<p>Column absent</p>' :
+      row(column.n, prior ? prior.columnType : column.t, !prior)) +
+    (!prior && others.length ? `<details><summary>Show ${others.length} other columns</summary>` +
+      others.map(c => row(c.n, c.t, false)).join("") + "</details>" : ""));
+  evidence(storage, flow.migration, "Migration diff");
+  button(storage, "Table on map", () => {
+    rpcDialog.close();
+    wide.add(table.id);
+    focusMappedNode(table.id);
+  });
+  rpcDialog.showModal();
+  rpcDialog.scrollTop = 0;
+}
+if (flows.length) {
+  const b = document.createElement("button");
+  b.id = "fieldFlow";
+  b.textContent = "Field flow";
+  b.onclick = () => openFlow();
+  document.getElementById("ui").prepend(b);
+}
 const wide = new Set(); // tables showing every column
 const TROWS = 4;
 // Pin changed columns in the compact preview, including removed columns absent
@@ -406,6 +711,11 @@ function tableRows(n) {
   return { rows: pinned, hidden: rows.length - pinned.length, extra: Math.max(0, changed.length - limit) };
 }
 function size(n) {
+  if (n.kind === "rpc") {
+    const types = D.rpcSchemas[n.schema].types;
+    const rows = [n.request, n.response].reduce((sum, ref) => sum + Math.max(1, types[ref].length), 0);
+    return [304, 90 + rows * 20];
+  }
   if (n.kind === "table") {
     const { rows, hidden } = tableRows(n);
     return [230, 42 + (rows.length + (hidden ? 1 : 0)) * 20];
@@ -417,13 +727,14 @@ function size(n) {
 }
 function graph() {
   // layout edges: every code edge becomes an edge between two children of their lowest open common box
-  const ledges = new Map();
+  const ledges = new Map(), rpcGaps = new Set();
   for (const e of D.edges) {
     const a = chains.get(e.s), b = chains.get(e.t);
     let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
     if (i === 0 || i >= a.length || i >= b.length) continue;
     const box = a[i - 1];
     if (!isOpen(box) || !visible(box)) continue;
+    if (e.contracts?.length) rpcGaps.add(box);
     const k = a[i] + ">" + b[i];
     const v = ledges.get(k) || ledges.set(k, { box, s: a[i], t: b[i], w: 0 }).get(k);
     v.w += e.w;
@@ -443,7 +754,8 @@ function graph() {
     const n = N.get(id);
     if (isOpen(id)) {
       const top = id === D.root ? 20 : 50;
-      return { id, layoutOptions: { "elk.algorithm": "layered", "elk.direction": "RIGHT", "elk.padding": `[top=${top},left=18,bottom=18,right=18]`, "elk.spacing.nodeNode": "26", "elk.layered.spacing.nodeNodeBetweenLayers": "70", "elk.spacing.componentComponent": "34", "elk.aspectRatio": "1.7", "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES", "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF", "elk.layered.cycleBreaking.strategy": "MODEL_ORDER" }, children: kids.get(id).map(build), edges: byBox.get(id) || [] };
+      const gap = rpcGaps.has(id);
+      return { id, layoutOptions: { "elk.algorithm": "layered", "elk.direction": "RIGHT", "elk.padding": `[top=${top},left=18,bottom=18,right=18]`, "elk.spacing.nodeNode": gap ? "92" : "26", "elk.layered.spacing.nodeNodeBetweenLayers": gap ? "242" : "70", "elk.spacing.componentComponent": gap ? "100" : "34", "elk.aspectRatio": "1.7", "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES", "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF", "elk.layered.cycleBreaking.strategy": "MODEL_ORDER" }, children: kids.get(id).map(build), edges: byBox.get(id) || [] };
     }
     const [width, height] = size(n);
     return { id, width, height };
@@ -520,6 +832,7 @@ function chgHTML(id) { const c = chg?.get(id); return c ? `<i class="d">+${kilo(
 // Long file names lose their middle, not their end: the end is where clashing names differ (".../ChangeReplace").
 function fileLabel(n) { return n.kind !== "file" || n.name.length <= 38 ? n.name : n.name.slice(0, 15) + "…" + n.name.slice(-22); }
 function nodeHTML(n) {
+  if (n.kind === "rpc") return rpcHTML(n);
   if (n.kind === "table") return tableHTML(n);
   if (chg?.has(n.id)) return `<b>${esc(fileLabel(n))}</b>${n.kind === "file" || n.kind === "actor" ? "" : `<span class="s">${esc(n.summary)}</span>`}${chgHTML(n.id)}`;
   const count = canOpen(n.id) && !isOpen(n.id) ? `<i class="c">${n.tables ? n.tables + " tables" : kilo(n.files || kids.get(n.id).length)}</i>` : "";
@@ -542,6 +855,7 @@ function renderNodes() {
     const cg = chg?.get(id);
     el.style.setProperty("--heat", cg ? Math.min(1, Math.log10(1 + cg.add + cg.del) / Math.log10(1 + chgMax)).toFixed(2) : 0);
     el.className = `n k-${n.kind}${cg ? " chg" : ""}${cg?.added ? " added" : ""}${isOpen(id) ? " open" : ""}${canOpen(id) && !isOpen(id) ? " can" : ""}${fresh ? " new" : ""}${sel === id ? " sel" : ""}`;
+    if (n.kind === "rpc") el.classList.add("k-table");
     el.classList.toggle("removed", tableChanges.get(id)?.whole === "D");
     el.classList.toggle("related", related.has(id) && !cg);
     // A hand-placed actor must remain draggable even over an open system.
@@ -560,6 +874,12 @@ function visibleEdges() {
     if (s === t || !pos.has(s) || !pos.has(t) || chains.get(t).includes(s) || chains.get(s).includes(t)) continue;
     const fwd = s < t, k = fwd ? s + "|" + t : t + "|" + s;
     const v = m.get(k) || { a: fwd ? s : t, b: fwd ? t : s, ab: 0, ba: 0, w: 0, l: new Set() };
+    // Only declared communication links carry RPCs. Routing a request to its
+    // implementation is a local call even when Atlas collapses the RPC node.
+    for (const method of e.contracts || []) {
+      (v.methods ??= []).push({ ...method, from: s });
+    }
+    if (e.flow) v.flow = true;
     fwd ? v.ab++ : v.ba++; v.w += e.w; e.l.forEach((x) => v.l.add(x)); m.set(k, v);
   }
   return [...m.values()];
@@ -590,6 +910,14 @@ function bundles() {
     let i = 0; while (A[i] === B[i]) i++;
     const ca = A[i], cb = B[i], fwd = ca < cb, k = fwd ? ca + "|" + cb : cb + "|" + ca;
     const t = trunks.get(k) || trunks.set(k, { box: A[i - 1], a: fwd ? ca : cb, b: fwd ? cb : ca, ab: 0, ba: 0, w: 0, l: new Set(), ends: new Set() }).get(k);
+    if (e.flow) t.flow = true;
+    for (const { id, label, from } of e.methods || []) {
+      const [source, target] = from === e.a ? [ca, cb] : [cb, ca];
+      const key = JSON.stringify([source, label]);
+      t.methods ??= new Map();
+      if (!t.methods.has(key)) t.methods.set(key, { source, target, label, ids: new Set() });
+      t.methods.get(key).ids.add(id);
+    }
     if (fwd) { t.ab += e.ab; t.ba += e.ba; } else { t.ab += e.ba; t.ba += e.ab; }
     t.w += e.w; e.l.forEach((x) => t.l.add(x)); t.ends.add(e.a); t.ends.add(e.b);
     for (const [n, box, other] of [[e.a, ca, cb], [e.b, cb, ca]]) if (n !== box) {
@@ -600,7 +928,43 @@ function bundles() {
   }
   return { trunks, branches };
 }
+const edgeCards = [];
+function rpcCounts(methods) {
+  const added = methods.filter(n => n.change === "Added").length;
+  const changed = methods.filter(n => n.change === "Changed").length;
+  return [added && added + " new", changed && changed + " changed"].filter(Boolean).join(" · ");
+}
+function rpcBadges(trunk, curve) {
+  const groups = [...trunk.methods.values()];
+  const spacing = groups.some(g => [...g.ids].some(id => N.get(id).change)) ? 52 : 36;
+  return groups.map(({ source, target, label, ids }, i) => {
+    const route = N.get(source).name + " → " + N.get(target).name;
+    const stats = rpcCounts([...ids].map(id => N.get(id)));
+    const title = label + " · " + (ids.size === 1 ? N.get([...ids][0]).name : ids.size + " RPCs");
+    const index = edgeCards.push({ ids: [...ids], label, route }) - 1;
+    const w = Math.max(98, title.length * 7.8 + 34);
+    const y = curve.my + (i - (groups.length - 1) / 2) * spacing;
+    const hint = esc([route, title, stats, "Double-click to inspect request and response"].filter(Boolean).join(" · "));
+    const detail = stats ? `<text text-anchor="middle" x="0" y="15" style="font-size:12px">${stats}</text>` : "";
+    const width = stats ? Math.max(w, 148) : w;
+    const height = stats ? 46 : 30;
+    return `<g class="rpcEdge${stats ? " changed" : ""}" transform="translate(${curve.mx} ${y})" role="button" tabindex="0" aria-label="${hint}" aria-haspopup="dialog" data-index="${index}"><title>${hint}</title><rect x="${-width/2}" y="${-height/2}" width="${width}" height="${height}" rx="6"/><text text-anchor="middle" x="0" y="${stats ? -3 : 5}">${esc(title)} ＋</text>${detail}</g>`;
+  }).join("");
+}
+function activateEdge(ev) {
+  const button = ev.target.closest(".rpcEdge");
+  if (!button) return;
+  ev.stopPropagation();
+  if (ev.type === "keydown" && (!["Enter", " "].includes(ev.key) || ev.repeat)) return;
+  if (ev.type === "pointerdown" || ev.type === "pointerup" || ev.type === "pointermove") return;
+  ev.preventDefault();
+  tip.classList.remove("on");
+  clearTimeout(tipTimer);
+  openRPCs(null, { ...edgeCards[button.dataset.index], button });
+}
+for (const event of ["pointerdown", "pointerup", "pointermove", "dblclick", "keydown"]) svg.addEventListener(event, activateEdge);
 function renderEdges() {
+  edgeCards.length = 0;
   let W = 0, H = 0;
   for (const r of pos.values()) { W = Math.max(W, r.x + r.w); H = Math.max(H, r.y + r.h); }
   svg.setAttribute("width", W); svg.setAttribute("height", H);
@@ -609,13 +973,13 @@ function renderEdges() {
   const sw = (w) => Math.min(4, 1.1 + Math.log2(w) * 0.45).toFixed(2);
   const end = (box, other) => (isOpen(box) ? port(box, other) : side(pos.get(box), pos.get(other)));
   const hotTrunk = (t) => hot && (t.a === sel || t.b === sel || t.ends.has(sel));
-  let paths = "", dots = "", labels = "";
+  let paths = "", dots = "", labels = "", badges = "";
   // quiet: inside a box only its strong connections show, and utility hubs stay silent, until something is selected
   const maxW = new Map();
   for (const t of trunks.values()) maxW.set(t.box, Math.max(maxW.get(t.box) || 0, t.w));
   const isQuiet = (id) => chains.get(id).some((x) => N.get(x).quiet);
   const shown = (k) => { const t = trunks.get(k); return hotTrunk(t) || (!isQuiet(t.a) && !isQuiet(t.b) && !(t.box !== D.root && t.w < maxW.get(t.box) * 0.15)); };
-  for (const [k, t] of trunks) if (!shown(k)) trunks.delete(k);
+  for (const [k, t] of trunks) if (!t.methods && !t.flow && !shown(k)) trunks.delete(k);
   for (const br of branches.values()) {
     if (!trunks.has(br.trunk)) continue;
     const [px, py, pdx, pdy] = end(br.box, br.other);
@@ -632,6 +996,7 @@ function renderEdges() {
     const ms = t.ba ? ' marker-start="url(#ah)"' : "", me = t.ab ? ' marker-end="url(#ah)"' : "";
     paths += `<path class="e${isHot ? " hot" : ""}${t.w <= 2 ? " weak" : ""}" stroke-width="${sw(t.w)}" d="${c.d}"${ms}${me}/>`;
     for (const [box, x, y] of [[t.a, x1, y1], [t.b, x2, y2]]) if (isOpen(box)) dots += `<circle class="gw${isHot ? " hot" : ""}" cx="${x}" cy="${y}" r="4.5"/>`;
+    if (t.methods) { badges += rpcBadges(t, c); continue; }
     const lab = [...t.l].slice(0, 2).join(" · ");
     if (lab && ((zone(t.a) !== zone(t.b) && t.w > 2) || isHot)) {
       const lw = lab.length * 6.6 + 14;
@@ -649,7 +1014,7 @@ function renderEdges() {
       paths += `<path class="e ${cls}" stroke-width="2.2" d="${curve(x1, y1, dx1, dy1, x2, y2, dx2, dy2).d}"${cls === "nw" ? ' marker-end="url(#an)"' : ""}/>`;
     }
   }
-  svg.innerHTML = `<defs><marker id="an" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--acc)"/></marker><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--ink)" fill-opacity=".75"/></marker></defs>${paths}${dots}${labels}`;
+  svg.innerHTML = `<defs><marker id="an" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--acc)"/></marker><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="var(--ink)" fill-opacity=".75"/></marker></defs>${paths}${dots}${labels}${badges}`;
 }
 function hotSet() {
   const s = new Set([sel]);
@@ -696,6 +1061,7 @@ async function refresh(anchor, focus) {
   setTimeout(() => { svg.classList.remove("hide"); busy = false; }, 440);
 }
 function toggle(id) {
+  if (N.get(id).kind === "rpc") return openRPCs(id);
   if (N.get(id).kind === "table") { if (wide.has(id) || tableRows(N.get(id)).hidden) { wide.has(id) ? wide.delete(id) : wide.add(id); refresh(id); } return; }
   if (!canOpen(id)) return;
   if (isOpen(id)) { const drop = (x) => { autoOpened.delete(x); open.delete(x); (kids.get(x) || []).forEach(drop); }; drop(id); if (sel && !visible(sel)) sel = null; refresh(id); }
@@ -779,6 +1145,7 @@ function showTip(id) {
   const n = N.get(id);
   let meta = "";
   if (n.kind === "table") meta = `${n.columns.length} columns${tableRows(n).hidden ? " · Double-click for all" : ""}`;
+  else if (n.kind === "rpc") meta = "Double-click for nested fields and implementation";
   else if (n.kind === "file") meta = n.lines == null ? "" : `${kilo(n.lines)} lines`;
   else if (n.files) meta = `${n.files} file${n.files === 1 ? "" : "s"} · ${kilo(n.lines)} lines`;
   else if (canOpen(id)) meta = `${kids.get(id).length} inside`;
@@ -1700,6 +2067,14 @@ function context(id) {
   const n = N.get(id), lines = [`Codebase: ${D.name}`, `Box: ${pathOf(id)} [${n.kind}]`];
   if (n.summary) lines.push(`Summary: ${n.summary}`);
   if (n.path) lines.push(`Path: ${n.path}`);
+  if (n.kind === "rpc") {
+    const schema = D.rpcSchemas[n.schema];
+    lines.push("Service: " + schema.name, "Access: " + (n.access || "unspecified"));
+    for (const key of ["request", "response"]) {
+      lines.push(key + " " + n[key] + ": " + schema.types[n[key]].map(f => f.name + " " + f.type).join(", "));
+    }
+    if (n.implementation) lines.push("Implementation: " + n.implementation);
+  }
   if (n.columns) lines.push("Columns: " + n.columns.map((c) => `${c.n} ${c.t}${c.k ? " " + c.k : ""}`).join("; "));
   const kidsOf = (kids.get(id) || []).map((x) => N.get(x));
   if (kidsOf.length) lines.push("Inside:\n" + kidsOf.map((k) => `- ${k.name}${k.summary ? ": " + k.summary : ""}${k.files ? ` (${k.files} files)` : ""}${k.columns ? ` (${k.columns.length} columns)` : ""}`).join("\n"));
@@ -1810,6 +2185,8 @@ addEventListener("keydown", (ev) => { if (ev.key === "Escape") { hideMenu(); if 
   } else if (comparison) compare.click();
   else { renderNodes(); paintSelection(); }
   fitAll();
+  if (rpcNodes.length && location.hash === "#rpcs") openRPCs();
+  if (flows.length && location.hash === "#flow") openFlow();
 })();
 }
 </script>

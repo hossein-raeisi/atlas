@@ -17,6 +17,7 @@ Files in this skill's folder (the base directory shown when this skill loads):
 - `build.mjs`: scans the repo (JS/TS, Java/Kotlin/Groovy, Python, C/C++, Go, Rust, and Apex classes/triggers and Lightning Web
   Components for Salesforce DX), places every file in your groups, derives arrows
   from real imports, detects outside services, and writes `atlas.html` + `index.json` beside the model.
+- `rpc.mjs` reads protobuf contracts and validates request fields linked to storage.
 - `sql.mjs` and `review.mjs` compare SQL declarations and combine them with revision-specific analysis.
 - `chat.mjs`: the optional loopback server and Codex chat connection for `--codex --serve`.
 - `viewer.html`: the page. **Don't restyle or edit it** for a single repo.
@@ -105,6 +106,40 @@ first publish of code that uses it, and keep it on every republish. Without it, 
 Ask Codex renders Markdown replies, including tables and fenced code blocks.
 Drag the borders or corners of a diff or Ask Codex panel to resize it. Double-click a border to reset the layout.
 Top-level boxes move freely across the canvas. Manual positions live in browser storage for the current origin. A new server port starts a new layout.
+
+## RPC boxes
+
+When the user asks for RPCs, add a group under the service and attach a verified protobuf descriptor to it. For a dependency, use the schema pinned by the mapped revision. Build a JSON FileDescriptorSet with `buf build path/to/service.proto --as-file-descriptor-set -o descriptor.json`. Include imports. Put that JSON object in `rpcServices[].descriptor` in the model. The builder uses only the selected service and its reachable fields. It makes no network requests for schemas.
+
+Each service entry has a fully qualified `service`, a `parent` box ID and a `descriptor`. Optional fields include `version`, the common `handler` path, and a `methods` object keyed by RPC name. For each method, set `access`, `summary`, `implementation` and any overriding `handler` from the actual code. Use mapped file paths. Use `rpc:package.Service/Method` IDs in model links for verified field handoffs, and name the field carried by each link.
+
+For a verified transport call, add `"rpcs": ["rpc:package.Service/Method"]` alongside `from`, `to` and `label`. List only methods used by that caller. Check the call site and receiving listener. Keep direct calls from handlers to application code as plain edges, even when the function signature uses protobuf messages. Separate protocols or private callbacks into individually labeled links. Atlas groups methods on the visible edge by caller and label. Double-click a green edge box or focus it and press Enter to inspect those methods.
+
+For a contract comparison, also supply the verified `baseDescriptor` and `baseVersion` on that service. Atlas compares the reachable field names, tags and types against the head, marks new and changed methods on links, and lists removed methods in the RPC overview. **Before MR** switches a changed card to the previous fields. This comparison stays fixed across timeline selections.
+
+The **RPCs** button and the `#rpcs` fragment open the contract for the mapped head. Double-clicking an RPC on the canvas shows nested types. **Implementation diff** opens the selected file change when available.
+
+### Request fields written to storage
+
+When a changed RPC writes to a changed table, verify the handler, query and migration at the mapped revisions. Follow both success branches and check default values. Matching names alone are insufficient. Include a top-level `rpcFlows` entry per confirmed write. The RPC method needs an `implementation` file, and the datastore needs `tables: true`.
+
+```json
+{
+  "rpcFlows": [{
+    "rpc": "rpc:shop.Orders/CreateOrder",
+    "field": "gift_note",
+    "binding": "GiftNote",
+    "table": "orders",
+    "column": "note",
+    "query": "db/insert.sql",
+    "migration": "db/003_note.sql",
+    "summary": "The handler passes the gift note to the order insert.",
+    "before": { "summary": "Orders had no note.", "columnType": null }
+  }]
+}
+```
+
+Use the top-level request field's protobuf name and the actual handler binding. The query can be the implementation file when SQL is inline. For a working-tree scan, include the required SQL and dependency file extensions in `extensions` along with the source languages. Optional `migration` and `dependency` paths enable direct comparison diffs. Supply `before` only with a base descriptor and verified previous behavior. Set `columnType` to the previous SQL type or `null` for an absent column. The **Field flow** button and `#flow` open the linked request, handler and table. Before mode shows only the mapped column's prior state.
 
 ## model.json
 
