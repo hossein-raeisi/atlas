@@ -81,7 +81,9 @@
         "paths": [
          "skills/atlas/build.mjs",
          "skills/atlas/offline.mjs",
-         "skills/atlas/snapshot.mjs"
+         "skills/atlas/snapshot.mjs",
+         "skills/atlas/sql.mjs",
+         "skills/atlas/review.mjs"
         ]
        },
        {
@@ -142,10 +144,11 @@
       "children": [
        {
         "id": "demo-app",
-        "name": "Shelf maker",
-        "summary": "Generates a sample repo with history",
+        "name": "Sample apps",
+        "summary": "Generates sample repositories with history",
         "paths": [
-         "demo/make-shelf.mjs"
+         "demo/make-shelf.mjs",
+         "demo/make-review.mjs"
         ]
        },
        {

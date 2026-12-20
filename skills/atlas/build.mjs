@@ -7,6 +7,8 @@
 //
 // The repo is model.repo (relative to the model file), or the folder above .atlas/. The page goes beside the model.
 import { offlineViewer, withChatMarkdown } from "./offline.mjs";
+import { columnMigrations } from "./sql.mjs";
+import { attachReview } from "./review.mjs";
 import { resolveCommit, snapshot } from "./snapshot.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -503,9 +505,17 @@ function sqlTables(f, text) {
   }
 }
 for (const f of files) if (langOf(f) === "js" || langOf(f) === "py") sqlTables(f, src.get(f));
+const warnings = [], alters = [];
 for (const f of schemaFiles.sort()) {
+  if (/\.down\.sql$/i.test(f)) continue;
   const text = read(f);
-  if (f.endsWith(".sql")) sqlTables(f, text);
+  if (f.endsWith(".sql")) {
+    sqlTables(f, text);
+    if (/\bALTER\s+TABLE\b/i.test(text)) {
+      try { for (const change of columnMigrations(text)) alters.push({ ...change, file: f }); }
+      catch { warnings.push("Cannot read column migrations in " + f); }
+    }
+  }
   if (f.endsWith(".prisma")) for (const m of text.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)) {
     const cols = [], refs = [];
     for (const line of m[2].split("\n")) {
@@ -516,6 +526,17 @@ for (const f of schemaFiles.sort()) {
     }
     addTable({ name: (m[2].match(/@@map\("(\w+)"\)/) || [])[1] || m[1], columns: cols, refs, file: f, sym: m[1] });
   }
+}
+// Follow forward migrations in path order after collecting CREATE TABLE definitions.
+for (const { table, op, column, type, rename } of alters) {
+  const cols = tables.get(table)?.columns;
+  if (!cols) continue;
+  const i = cols.findIndex((c) => c.n === column);
+  if (op === "ADD" && type && i < 0) cols.push({ n: column, t: type.toLowerCase(), k: "" });
+  if (i < 0) continue;
+  if (op === "DROP") cols.splice(i, 1);
+  if (op === "ALTER" && type) cols[i].t = type.toLowerCase();
+  if (op === "RENAME" && rename && !cols.some((c) => c.n === rename)) cols[i].n = rename;
 }
 // refs can name a table, a Drizzle variable or a JPA/Prisma class: normalise to table names
 const bySym = new Map([...tables.values()].filter((t) => t.sym).map((t) => [t.sym, t.name]));
@@ -603,6 +624,7 @@ for (const f of files) {
 }
 // Code -> table: Drizzle tables imported by name, Supabase .from("t"), JPA repositories and entities.
 const tid = (name) => "t:" + name;
+for (const { file, table } of alters) if (owner.has(file) && tables.has(table)) addEdge(fid(file), tid(table), "ALTER");
 const drizzleFiles = new Set([...tables.values()].filter((t) => t.symRefs).map((t) => t.file));
 const repoOf = new Map([...tables.values()].filter((t) => t.entity).map((t) => [t.sym + "Repository", t.name]));
 for (const f of files) {
@@ -628,7 +650,6 @@ for (const f of files) {
   }
 }
 const refOf = (r) => (nodes.has(r) ? r : fileSet.has(r) ? fid(r) : null);
-const warnings = [];
 for (const l of model.links || []) {
   const s = refOf(l.from), tos = l.to.includes("*") ? files.filter((f) => globRe(l.to).test(f)).map(fid) : [refOf(l.to)];
   if (!s) warnings.push(`link from unknown "${l.from}"`);
@@ -704,9 +725,9 @@ for (const [g, list] of byGroup) {
   }
   if (pre) nodes.get(g).paths = [pre];
 }
+const stores = [...nodes.values()].filter((n) => n.kind === "datastore");
+const store = stores.find((n) => model.tables === n.id) || stores.find((n) => (findModel(n.id) || {}).tables) || stores[0];
 if (tables.size) {
-  const stores = [...nodes.values()].filter((n) => n.kind === "datastore");
-  const store = stores.find((n) => model.tables === n.id) || stores.find((n) => (findModel(n.id) || {}).tables) || stores[0];
   if (!store) warnings.push(`${tables.size} tables found but the model has no datastore to put them in`);
   else {
     const own = [...nodes.values()].filter((n) => n.parent === store.id && n.kind === "file");
@@ -890,6 +911,11 @@ if (history && model.changeNotes) {
     }
   }
 }
+if (history?.comparison) {
+  // A removed table still needs a datastore when the head has no tables left.
+  if (store) history.tableStore = store.id;
+  attachReview({ history, git, model, nodes, redact, noDiffs: args.includes("--no-diffs") });
+}
 const DECL = {
   js: /^\s*(export\s+(default\s+)?)?(async\s+)?(function\*?|class|interface|type|enum|const|let)\s+[\w$]+|^\s*export\s+\{|^\s*(public|private|protected|static|async|get|set)?\s*[\w$]+\s*\([^)]*\)\s*[:{]/,
   jvm: /^\s*(@\w+|((public|private|protected|internal|static|final|abstract|open|data|override|suspend)\s+)*(class|interface|enum|record|object|fun|val|var|void|[A-Z][\w<>,\[\] ?]*)\s+\w+\s*[({=:<]?)/,
@@ -967,6 +993,9 @@ if (args.includes("--summary")) {
     const files = history.comparison.files;
     const commits = history.commits.flatMap((c) => c.files);
     const coverage = (rows) => rows.filter((f) => f.change).length + "/" + rows.length;
+    const findings = files.flatMap((f) => f.review || []);
+    console.log(`review: ${findings.length} data changes` +
+      (history.comparison.reviewPartial ? " (partial)" : history.reviewMode === "notes" ? " (notes only)" : ""));
     console.log(`change notes: ${coverage(files)} comparison files, ${coverage(commits)} commit files`);
   }
   // connections between groups (files rolled up), strongest first: the check that the grouping tells a true story
