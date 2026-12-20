@@ -246,6 +246,60 @@ test("review filters count findings, aggregate only matching files and escape au
   assert.doesNotMatch(findings.innerHTML, /Shop.Read/);
 });
 
+test("a removed SQL definition retains its former columns in one finding without defaults", () => {
+  const before = `CREATE TABLE public.archive (
+    id UUID PRIMARY KEY, owner INT REFERENCES users(id), label TEXT DEFAULT 'private'
+  ); CREATE TABLE current_items (id INT);`;
+  const [row, ...rest] = compareContracts("SQL", before, "CREATE TABLE current_items (id INT);");
+  assert.equal(rest.length, 0);
+  assert.equal(row.schema.table, "archive");
+  assert.equal(row.schema.status, "D");
+  assert.deepEqual(row.schema.removedColumns, [
+    { n: "id", t: "uuid", k: "pk" }, { n: "owner", t: "int", k: "fk" }, { n: "label", t: "text", k: "" }
+  ]);
+  assert.doesNotMatch(JSON.stringify(row), /private/);
+});
+
+test("deleted SQL file shows a removed table only in the matching comparison and commit", (t) => {
+  const { model, render } = project(t);
+  Object.assign(model.root.children[0], { kind: "datastore", tables: true });
+  const history = render();
+  assert.equal(history.tableStore, "g");
+  const viewer = fs.readFileSync(new URL("../skills/atlas/viewer.html", import.meta.url), "utf8");
+  const check = new Function("H", `
+    ${viewer.match(/^const esc = .*$/m)[0]}
+    const D = { root: "w" }, live = false, sel = null, bandOf = new Map();
+    const N = new Map([["g", { id:"g" }], ["t:current", { kind:"table" }]]);
+    const kids = new Map([["g", ["t:current"]]]), chains = new Map([["g", ["w", "g"]]]);
+    for (const c of [H.comparison, ...H.commits]) for (const f of c.files) {
+      if (N.has(f.n)) continue;
+      N.set(f.n, { id:f.n });
+      chains.set(f.n, ["w", "g", f.n]);
+    }
+    let cur, view, chg, span, chgMax;
+    const picked = () => cur ? [cur] : [], selectedChanges = c => c.files;
+    ${viewer.slice(viewer.indexOf("const removedTables ="), viewer.indexOf("const fmtDay ="))}
+    ${viewer.slice(viewer.indexOf("const wide ="), viewer.indexOf("function graph()"))}
+    ${viewer.slice(viewer.indexOf("function tableHTML("), viewer.indexOf("function chgHTML("))}
+    return (c, filter = "data") => {
+      cur = c; view = filter;
+      syncRemovedTables(); computeChanges();
+      const id = "t:obsolete";
+      return { children: kids.get("g"), html: mappedTable(id) ? tableHTML(N.get(id)) : "" };
+    };
+  `)(history);
+  const head = { children: ["t:current"], html: "" };
+  for (const revision of [history.comparison, history.commits.at(-1)]) {
+    const removed = check(revision);
+    assert.deepEqual(removed.children, ["t:current", "t:obsolete"]);
+    assert.match(removed.html, /obsolete.*Removed.*marked D.*id.*int/);
+    assert.deepEqual(check(revision, "api"), head);
+    assert.deepEqual(check(revision, "all"), removed);
+    assert.deepEqual(check(history.commits[0]), head);
+    assert.deepEqual(check(null), head);
+  }
+});
+
 test("maps forward ALTERs and highlights added, changed and dropped columns inside the existing table", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-columns-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -309,7 +363,7 @@ test("changing review filters replaces automatic expansion, leaving unrelated an
     const initial = new Set(["root", "app"]);
     const N = chains, open = new Set([...initial, "manual"]), autoOpened = new Set();
     const related = new Set(["client"]), cur = {}, chg = new Map(), comparison = {}, pos = new Map();
-    const busy = false, sel = null, tableChanges = new Map();
+    const busy = false, sel = null, tableChanges = new Map(), removedTables = new Set();
     let pendingExpansion, selected;
     const picked = () => [{ files: [{n:selected}] }], selectedChanges = c => c.files;
     const refresh = () => ({ then() {} }), fitAll = () => {};

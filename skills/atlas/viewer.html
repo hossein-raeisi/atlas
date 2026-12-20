@@ -102,6 +102,8 @@ body{background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-se
 .hist .n:not(.chg):not(.open){opacity:.3}
 .hist .n.open:not(.chg){opacity:.55}
 .n.chg{border-color:var(--acc);box-shadow:0 0 0 calc(1px + var(--heat,0) * 4px) color-mix(in srgb,var(--acc) calc(25% + var(--heat,0) * 45%),transparent)}
+.k-table.chg.removed{border:2px dashed var(--rm);box-shadow:none}
+.k-table.removed .th{color:var(--rm);background:color-mix(in srgb,var(--rm) 12%,var(--card))}
 .n.chg.open{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--acc) 50%,transparent)}
 .n.added{border-style:dashed;border-width:1.5px}
 .n .d{position:absolute;right:8px;bottom:5px;font:600 11px/1 Inter,sans-serif;font-style:normal;color:var(--acc);font-variant-numeric:tabular-nums;background:var(--card);padding:2px 4px;border-radius:4px}
@@ -528,7 +530,7 @@ function nodeHTML(n) {
 function renderNodes() {
   const live = new Set();
   for (const [id, r] of pos) {
-    if (id === D.root) continue;
+    if (id === D.root || N.get(id).hidden) continue;
     live.add(id);
     const n = N.get(id);
     let el = els.get(id), fresh = false;
@@ -541,6 +543,7 @@ function renderNodes() {
     const cg = chg?.get(id);
     el.style.setProperty("--heat", cg ? Math.min(1, Math.log10(1 + cg.add + cg.del) / Math.log10(1 + chgMax)).toFixed(2) : 0);
     el.className = `n k-${n.kind}${cg ? " chg" : ""}${cg?.added ? " added" : ""}${isOpen(id) ? " open" : ""}${canOpen(id) && !isOpen(id) ? " can" : ""}${fresh ? " new" : ""}${sel === id ? " sel" : ""}`;
+    el.classList.toggle("removed", tableChanges.get(id)?.whole === "D");
     el.classList.toggle("related", related.has(id) && !cg);
     // A hand-placed actor must remain draggable even over an open system.
     el.style.zIndex = n.parent === D.root && n.kind === "actor" && (placed[id] || moving?.id === id) ? 49 : chains.get(id).length;
@@ -946,7 +949,7 @@ function renderReview() {
         <div class="pair"><span>Before</span><code>${esc(r.before || missing)}</code></div>
         <div class="pair"><span>After</span><code>${esc(r.after || "Removed")}</code></div>
         ${r.effect ? "<p><b>Possible impact</b> · " + esc(r.effect) + "</p>" : ""}${refs}
-        ${r.schema && N.get("t:" + r.schema.table)?.kind === "table" ? `<button class="showTable" type="button" data-index="${i}">Show table · ${esc(r.schema.table)}</button>` : ""}
+        ${r.schema && mappedTable("t:" + r.schema.table) ? `<button class="showTable" type="button" data-index="${i}">Show table · ${esc(r.schema.table)}</button>` : ""}
         <button class="evidence" type="button" data-index="${i}"><b>${H.reviewMode === "notes" ? "View file change" : "View diff"} ↗</b><span>${c === comparison ? "" : esc(c.sh) + " · "}${esc(f.p)}</span></button>
       </div></details>`;
   });
@@ -972,6 +975,35 @@ for (const button of reviewTabs) button.onclick = () => {
   sel = null;
   setSpan(cur.a, cur.b, cur.lane, button.dataset.view);
 };
+// The head map stays intact. Attach base-only tables to the datastore only
+// while their deletion is selected, using the columns from that revision.
+const removedTables = new Set();
+const mappedTable = id => N.get(id)?.kind === "table" && !N.get(id).hidden;
+const tableRemoval = schema => schema?.status === "D" && !schema.column;
+function syncRemovedTables() {
+  const store = N.get(H?.tableStore);
+  if (!store) return;
+  const children = (kids.get(store.id) || []).filter(id => !removedTables.has(id));
+  const active = new Set();
+  if (view !== "api") for (const c of picked()) for (const f of c.files) for (const { schema } of f.review || []) {
+    if (!tableRemoval(schema)) continue;
+    const id = "t:" + schema.table;
+    if (N.has(id) && !removedTables.has(id)) continue;
+    removedTables.add(id);
+    active.add(id);
+    N.set(id, { id, name: schema.table, parent: store.id, kind: "table", path: f.from || f.p,
+      summary: "Removed in this revision", columns: schema.removedColumns || [] });
+    chains.set(id, [...chains.get(store.id), id]);
+    bandOf.set(id, bandOf.get(store.id));
+  }
+  if (!removedTables.size) return;
+  // Keep old layout entries addressable until the next layout finishes.
+  for (const id of removedTables) N.get(id).hidden = !active.has(id);
+  kids.set(store.id, [...children, ...active]);
+  store.tables = children.filter(id => N.get(id).kind === "table").length + active.size;
+  if (removedTables.has(sel) && !active.has(sel)) sel = null;
+  if (live && removedTables.has(scope) && !active.has(scope)) scope = D.root;
+}
 const tableChanges = new Map();
 function computeChanges() {
   tableChanges.clear();
@@ -988,7 +1020,7 @@ function computeChanges() {
       if (view !== "api") for (const { schema } of f.review || []) {
         if (!schema) continue;
         const id = "t:" + schema.table;
-        if (N.get(id)?.kind !== "table") continue;
+        if (!mappedTable(id)) continue;
         for (const a of chains.get(id)) affected.add(a);
         if (!tableChanges.has(id)) tableChanges.set(id, { columns: new Map() });
         const change = tableChanges.get(id);
@@ -1022,6 +1054,7 @@ function setSpan(a, b, lane = "c", nextView = view, focusTable) {
   cur = a == null ? null : { lane, a: Math.min(a, b), b: Math.max(a, b) };
   const previousView = view;
   view = nextView;
+  syncRemovedTables();
   renderReview();
   computeChanges();
   if (live) {
@@ -1109,6 +1142,8 @@ function changeParents(files, tables) {
   return parents;
 }
 function tableResized() {
+  // A filter can add or remove a table without changing the set of open groups.
+  for (const id of removedTables) if (pos.has(id) !== (!N.get(id).hidden && visible(id))) return true;
   return [...pos].some(([id, box]) => N.get(id).kind === "table" && box.h !== size(N.get(id))[1]);
 }
 function openChanges(expand = true, focusTable) {
@@ -1771,8 +1806,9 @@ addEventListener("keydown", (ev) => { if (ev.key === "Escape") { hideMenu(); if 
   document.getElementById("load").remove();
   const requestedTable = new URLSearchParams(location.hash.slice(1)).get("table");
   const table = requestedTable && "t:" + requestedTable;
-  if (comparison && table && N.get(table)?.kind === "table" && comparison.files.some((f) =>
-      f.review?.some((r) => r.schema && "t:" + r.schema.table === table))) {
+  if (comparison && table && comparison.files.some((f) =>
+      f.review?.some(({ schema }) => schema && "t:" + schema.table === table &&
+        (mappedTable(table) || (H.tableStore && tableRemoval(schema)))))) {
     setSpan(0, 0, "comparison", "data", table);
   } else if (comparison) compare.click();
   else { renderNodes(); paintSelection(); }

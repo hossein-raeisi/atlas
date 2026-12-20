@@ -95,6 +95,10 @@ export function attachReview({ history, git, model, nodes, redact, noDiffs }) {
         if ((before && !blobs.has(before)) || (after && !blobs.has(after))) throw Error("Missing blob");
         for (const r of compareContracts(format, blobs.get(before), blobs.get(after))) {
           if (r.schema) for (const key of ["table", "column", "type"]) r.schema[key] = clean(r.schema[key]);
+          for (const col of r.schema?.removedColumns || []) {
+            col.n = clean(col.n);
+            col.t = clean(col.t);
+          }
           rows.push({ ...r, subject: clean(r.subject), before: clean(r.before), after: clean(r.after) });
           if (rows.length > limits.perFile) break;
         }

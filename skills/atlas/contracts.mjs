@@ -167,11 +167,13 @@ function sql(text, add) {
     const table = stmt.match(/^CREATE TABLE (?:IF NOT EXISTS )?([\w.]+)\s*\((.*)\)/i);
     if (table) {
       const name = table[1];
-      add(name, "Table", "table", null, { table: name });
+      const columns = [];
+      add(name, "Table", "table", null, { table: name, columns });
       for (const col of sqlParts(table[2])) {
         const m = col.trim().match(/^(\w+)\s+([\w.]+(?:\s*\([\d, ]+\))?(?:\[\])?)/);
         if (!m || /^(constraint|foreign|primary|unique|check|key|index)$/i.test(m[1])) continue;
         const flags = col.match(/\b(?:NOT NULL|PRIMARY KEY|UNIQUE|REFERENCES [\w.]+)\b/ig) || [];
+        columns.push({ n: m[1], t: m[2].toLowerCase(), k: /primary key/i.test(col) ? "pk" : /references /i.test(col) ? "fk" : "" });
         add(name + "." + m[1], [m[2], ...flags].join(" ").toUpperCase(), "column", name, { table: name, column: m[1] });
       }
       continue;
@@ -255,6 +257,8 @@ export function compareContracts(format, before, after) {
       }
       schema = { table: target.table.split(".").at(-1), column: target.rename || target.column, status,
         type: target.type || (role === "column" ? (b || a).value : undefined) };
+      // Preserve the base declaration as one finding, even when the file itself disappeared.
+      if (role === "table" && !b) schema.removedColumns = target.columns;
     }
     rows.push({ subject, before: a?.value, after: b?.value, ...(schema && { schema }), impact: impact(role, a?.value, b?.value),
       kind: format === "SQL" ? "schema" : format === "OpenAPI" ? "http" : "rpc",

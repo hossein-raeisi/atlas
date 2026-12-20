@@ -725,9 +725,9 @@ for (const [g, list] of byGroup) {
   }
   if (pre) nodes.get(g).paths = [pre];
 }
+const stores = [...nodes.values()].filter((n) => n.kind === "datastore");
+const store = stores.find((n) => model.tables === n.id) || stores.find((n) => (findModel(n.id) || {}).tables) || stores[0];
 if (tables.size) {
-  const stores = [...nodes.values()].filter((n) => n.kind === "datastore");
-  const store = stores.find((n) => model.tables === n.id) || stores.find((n) => (findModel(n.id) || {}).tables) || stores[0];
   if (!store) warnings.push(`${tables.size} tables found but the model has no datastore to put them in`);
   else {
     const own = [...nodes.values()].filter((n) => n.parent === store.id && n.kind === "file");
@@ -912,6 +912,8 @@ if (history && model.changeNotes) {
   }
 }
 if (history?.comparison) {
+  // A removed table still needs a datastore when the head has no tables left.
+  if (store) history.tableStore = store.id;
   attachReview({ history, git, model, nodes, redact, noDiffs: args.includes("--no-diffs") });
 }
 const DECL = {

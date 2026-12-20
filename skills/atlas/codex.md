@@ -78,6 +78,8 @@ For a database change, include a datastore node with `"tables": true` and map th
 
 For application or ORM changes that the readers miss, use `kind: "schema"` with the exact mapped table name or `table.column` as the subject. For example, a new field in a Prisma model can use `{"kind":"schema","subject":"orders.region","after":"Nullable text","impact":"additive"}` under the changed file in `dataChanges`. Supply only `after` for an addition, only `before` for a removal and both for a modification. Use the database identifiers even when describing effects in another language. Never label a query-only behavior change as a column change.
 
+Check removed table definitions against the base revision, including definitions in deleted files. Confirm **Data changes** shows the removed table and its former columns alongside the current tables. Verify that **Full map** omits tables absent from the head. Distinguish deleting a table definition from executing a drop against an existing database.
+
 Check the table and its changed rows on the comparison and the relevant commits. Use **Show table** on a finding to focus the table. For a question about a specific changed table, append `#table=<URL-encoded name>` to the local map link. If the table cannot be mapped, retain the finding and explain the limitation.
 
 ## Build and verify
