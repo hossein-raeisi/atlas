@@ -38,6 +38,21 @@ function readBlobs(git, refs) {
   return contents;
 }
 
+// A changed assertion or runbook can explain an impact, but doesn't create it.
+// Check the path for cached findings as well as newly detected SQL declarations.
+// An explicit role handles unusual layouts, e.g. deployed SQL under docs/.
+function productionData(path, roles) {
+  if (roles?.[path] === "production") return true;
+  if (roles?.[path] === "support") return false;
+  const name = path.split("/").at(-1);
+  if (/\.(?:mdx?|markdown|rst|adoc)$/i.test(name) || /^(?:readme|changelog)(?:\.|$)/i.test(name)) return false;
+  if (/(?:^|\/)(?:docs?|documentation|tests?|__tests__|testdata|fixtures?|__fixtures__|specs?|e2e|smoke-tests?)\//i.test(path)) return false;
+  if (/^(?:test|spec)[_.-]|[._-](?:test|spec)(?:\.|$)|(?:Test|Tests|Spec)\.(?:java|kt|groovy|cs)$/.test(name)) return false;
+  if (/^(?:verify|checks?|smoke)(?:[._-]|$)/i.test(name) &&
+      (/(?:^|\/)(?:local|ci|testing|verification)\//i.test(path) || /\.(?:sh|bash|ps1)$/i.test(name))) return false;
+  return true;
+}
+
 const kinds = { apiChanges: ["http", "rpc", "api"], dataChanges: ["schema", "flow", "semantics"] };
 function annotation(row, key, nodes, clean) {
   if (!row || !kinds[key].includes(row.kind)) return;
@@ -61,17 +76,19 @@ export function attachReview({ history, git, model, nodes, redact, noDiffs }) {
     const key = c === history.comparison ? c.base + ".." + c.head : c.h;
     for (const f of c.files) {
       if (f.binary) continue;
-      const format = !noDiffs && contractFormat(f.p);
+      const data = productionData(f.p, model.dataRoles);
+      const candidate = !noDiffs && contractFormat(f.p);
+      const format = candidate === "SQL" && !data ? null : candidate;
       const before = f.st !== "A" && c.base + ":" + (f.from || f.p);
       const after = f.st !== "D" && c.head + ":" + f.p;
       if (format) for (const ref of [before, after]) if (ref) refs.add(ref);
-      jobs.push({ c, f, key, format, before, after });
+      jobs.push({ c, f, key, data, format, before, after });
     }
   }
   const blobs = readBlobs(git, refs);
   const clean = (s) => typeof s === "string" && s.trim() ? redact(s.trim()).slice(0, 280) : undefined;
   let remaining = limits.rows;
-  for (const { c, f, key, format, before, after } of jobs) {
+  for (const { c, f, key, data, format, before, after } of jobs) {
     const rows = [];
     if (format && remaining) {
       try {
@@ -84,6 +101,7 @@ export function attachReview({ history, git, model, nodes, redact, noDiffs }) {
       } catch { c.reviewPartial = true; }
     }
     for (const name of Object.keys(kinds)) {
+      if (name === "dataChanges" && !data) continue;
       const entries = model[name]?.[key]?.[f.p];
       if (!Array.isArray(entries)) continue;
       for (const entry of entries) {

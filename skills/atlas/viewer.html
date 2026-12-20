@@ -373,13 +373,7 @@ try { placed = JSON.parse(localStorage.getItem(KEY + ":placed") || "{}") || {}; 
 const save = () => { try { localStorage.setItem(KEY + ":placed", JSON.stringify(placed)); } catch {} };
 const canOpen = (id) => (kids.get(id) || []).length > 0;
 const isOpen = (id) => open.has(id) && canOpen(id);
-// Opening a changed group must not expose every sibling of the matching file.
-// Leave the overview and any group opened by hand available for exploration.
-const showChild = (parent, child) => !autoOpened.has(parent) || !!chg?.has(child);
-const visible = (id) => {
-  const path = chains.get(id);
-  return path.every((node, i) => !i || (isOpen(path[i - 1]) && showChild(path[i - 1], node)));
-};
+const visible = (id) => chains.get(id).slice(0, -1).every(isOpen);
 // The box an edge end is drawn at: the first closed box on the way down to it.
 const rep = (id) => { for (const a of chains.get(id)) if (!isOpen(a)) return a; return id; };
 const BANDS = 8, bandOf = new Map();
@@ -427,7 +421,7 @@ function graph() {
     let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
     if (i === 0 || i >= a.length || i >= b.length) continue;
     const box = a[i - 1];
-    if (!isOpen(box) || !visible(box) || !showChild(box, a[i]) || !showChild(box, b[i])) continue;
+    if (!isOpen(box) || !visible(box)) continue;
     const k = a[i] + ">" + b[i];
     const v = ledges.get(k) || ledges.set(k, { box, s: a[i], t: b[i], w: 0 }).get(k);
     v.w += e.w;
@@ -447,7 +441,7 @@ function graph() {
     const n = N.get(id);
     if (isOpen(id)) {
       const top = id === D.root ? 20 : 50;
-      return { id, layoutOptions: { "elk.algorithm": "layered", "elk.direction": "RIGHT", "elk.padding": `[top=${top},left=18,bottom=18,right=18]`, "elk.spacing.nodeNode": "26", "elk.layered.spacing.nodeNodeBetweenLayers": "70", "elk.spacing.componentComponent": "34", "elk.aspectRatio": "1.7", "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES", "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF", "elk.layered.cycleBreaking.strategy": "MODEL_ORDER" }, children: kids.get(id).filter((child) => showChild(id, child)).map(build), edges: byBox.get(id) || [] };
+      return { id, layoutOptions: { "elk.algorithm": "layered", "elk.direction": "RIGHT", "elk.padding": `[top=${top},left=18,bottom=18,right=18]`, "elk.spacing.nodeNode": "26", "elk.layered.spacing.nodeNodeBetweenLayers": "70", "elk.spacing.componentComponent": "34", "elk.aspectRatio": "1.7", "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES", "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF", "elk.layered.cycleBreaking.strategy": "MODEL_ORDER" }, children: kids.get(id).map(build), edges: byBox.get(id) || [] };
     }
     const [width, height] = size(n);
     return { id, width, height };
@@ -1134,10 +1128,7 @@ function openChanges(expand = true, focusTable) {
     cam = fitTo(box, 24, 1.65);
     applyCam(true);
   };
-  // Two commits or filters can change different files in exactly the same groups.
-  const sameChildren = [...autoOpened].every((id) =>
-    kids.get(id).every((child) => pos.has(child) === showChild(id, child)));
-  if (sameChildren && !tableResized() && before.size === open.size && [...open].every((id) => before.has(id))) return aim();
+  if (!tableResized() && before.size === open.size && [...open].every((id) => before.has(id))) return aim();
   const selection = cur;
   refresh().then(() => { if (cur === selection) pendingExpansion = setTimeout(aim, 440); });
 }

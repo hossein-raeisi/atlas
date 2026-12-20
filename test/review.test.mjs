@@ -86,7 +86,7 @@ test("DDL reviews migration operations separately from table snapshots and ignor
   assert.equal(compareContracts("SQL", null, "ALTER TABLE orders DROP COLUMN buyer;")[0].impact, "breaking");
 });
 
-function project(t) {
+function project(t, extraFiles = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-review-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
@@ -111,6 +111,10 @@ function project(t) {
   write("report.py", "total = count(set(events))");
   write("new.sql", "ALTER TABLE orders DROP COLUMN source;");
   git("rm", "-q", "obsolete.sql");
+  for (const [file, body] of Object.entries(extraFiles)) {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    write(file, body);
+  }
   const head = commit("restore RPC and count distinct events");
   write("new.sql", "DROP TABLE local_edit;");
   const pair = base + ".." + head;
@@ -133,7 +137,7 @@ function project(t) {
     const html = fs.readFileSync(path.join(dir, "atlas.html"), "utf8");
     return JSON.parse(html.match(/const DATA=(.*?)<\/script>/s)[1]).history;
   }
-  return { render };
+  return { render, model, pair, head };
 }
 
 const rows = (c) => c.files.flatMap((f) => f.review || []);
@@ -153,6 +157,37 @@ test("net review excludes reversions, reads both Git blobs, merges notes and fil
   assert.equal(first[0].impact, "breaking");
   assert.ok(rows(history.commits[1]).some((r) => r.kind === "flow"));
   assert.deepEqual(rows(render("--commits", "1").comparison), net);
+});
+
+test("data review keeps production changes and leaves supporting files in the full diff", (t) => {
+  const support = {
+    "README.md": "Run migrations at startup.",
+    "local/verify-db.sh": "psql -c 'select count(*) from events'",
+    "report_test.py": "assert total == 1",
+    "tests/schema.sql": "CREATE TABLE fixture (id INT);",
+    "tools/audit.py": "print(total)"
+  };
+  const { render, model, pair, head } = project(t, {
+    ...support, "docs/deployed.sql": "CREATE TABLE deployed (id INT);"
+  });
+  model.dataRoles = { "docs/deployed.sql": "production", "tools/audit.py": "support" };
+  for (const key of [pair, head]) {
+    for (const file of Object.keys(support)) {
+      model.dataChanges[key][file] = [{ kind: "flow", subject: "Check events", after: "Read events" }];
+    }
+  }
+  for (const history of [render(), render("--no-diffs")]) {
+    for (const revision of [history.comparison, history.commits.at(-1)]) {
+      const files = new Map(revision.files.map(f => [f.p, f]));
+      for (const file of Object.keys(support)) {
+        assert.ok(files.has(file), file);
+        assert.equal(files.get(file).review, undefined, file);
+      }
+      assert.equal(files.get("report.py").review[0].subject, "Events <unique>");
+      assert.equal(files.get("docs/deployed.sql").review?.[0].subject,
+        history.reviewMode === "notes" ? undefined : "deployed");
+    }
+  }
 });
 
 test("no-diffs skips contract extraction and keeps only explicit review notes", (t) => {
@@ -273,8 +308,6 @@ test("changing review filters replaces automatic expansion, leaving unrelated an
     ]);
     const N = chains, open = new Set(["root", "manual"]), autoOpened = new Set();
     const related = new Set(["client"]), cur = {}, chg = new Map(), comparison = {}, pos = new Map();
-    const kids = new Map([["handlers", ["api", "helper"]], ["migrations", ["sql", "old"]], ["db", ["t:orders", "t:other"]]]);
-    ${viewer.match(/^const showChild = .*$/m)[0]}
     const busy = false, sel = null, tableChanges = new Map();
     let pendingExpansion, selected;
     const picked = () => [{ files: [{n:selected}] }], selectedChanges = c => c.files;
@@ -296,7 +329,7 @@ test("changing review filters replaces automatic expansion, leaving unrelated an
   assert.deepEqual(run(null), ["manual", "root"]);
 });
 
-test("the layout inside a changed group contains only matching files, tables and edges", () => {
+test("automatic expansion keeps sibling files, tables and edges visible in a changed group", () => {
   const viewer = fs.readFileSync(new URL("../skills/atlas/viewer.html", import.meta.url), "utf8");
   const layout = new Function("matches", "manual", `
     const D = { root: "root", edges: [
@@ -318,8 +351,9 @@ test("the layout inside a changed group contains only matching files, tables and
       edges: db.edges.map(e => e.id), helperVisible: visible("helper") };
   `);
   assert.deepEqual(layout(["migration", "orders"], false), {
-    overview: ["db", "web"], children: ["migration", "orders"], edges: ["migration>orders"], helperVisible: false
+    overview: ["db", "web"], children: ["migration", "helper", "users", "orders"],
+    edges: ["migration>orders", "migration>users", "helper>users"], helperVisible: true
   });
-  assert.deepEqual(layout(["helper"], false).children, ["helper"]);
+  assert.deepEqual(layout(["helper"], false), layout(["helper"], true));
   assert.deepEqual(layout(["migration", "orders"], true).children, ["migration", "helper", "users", "orders"]);
 });

@@ -41,6 +41,10 @@ For each comparison, inspect both Git snapshots and each displayed commit’s fi
 - **Flow** covers new or removed reads, writes, destinations, producers and consumers.
 - **Semantics** covers changes to filters, joins, nulls, aggregation, units, deduplication, grouping or the meaning of a metric.
 
+For **Data changes**, trace each finding to the changed file that actually alters production storage, reads, writes, delivery or computation. Keep documentation, tests, fixtures, local checks and dry-run verification in `changeNotes`. These files can be supporting evidence in `related`. A README describing a migration risk belongs alongside the actual migration as a possible effect. A test that queries different rows changes the verification procedure alone. Neither warrants its own data finding. Apply this distinction to the net diff and each commit, including when refreshing an older model.
+
+The builder skips data findings for common documentation and test paths and verification scripts. For exceptions, set top-level `"dataRoles": {"tools/audit.py": "support", "docs/deployed.sql": "production"}` using exact repository paths. Use `support` for nonstandard checks and `production` only with evidence that the file actually participates in deployed behavior. These roles affect data findings only. Keep the files on the map and in the complete diff.
+
 The builder detects common OpenAPI JSON and YAML operations and fields, protobuf fields and RPCs, and SQL DDL from Git. Check the actual patch for other formats and behavior, including changes in application code and queries. Add missing findings to the model using the same exact revision and changed-path keys as `changeNotes`. Include net and per-commit entries independently. Never copy a reverted finding into the net result.
 
 ```json
@@ -70,7 +74,7 @@ Avoid duplicate findings. To add a possible effect or related paths to an automa
 
 ### Show changes on tables
 
-For a database change, include a datastore node with `"tables": true` and map the schema and migration files. Keep the initial `open` list at the overview. Leave unrelated callers and consumers closed. Verify that automatically expanded groups show only files and tables matching the active filter. Rebuild previews with the installed skill when refreshing a comparison, including when reusing a cached model. Atlas applies common forward SQL column migrations to known tables in path order, skipping `.down.sql` and recognized rollback sections.
+For a database change, include a datastore node with `"tables": true` and map the schema and migration files. Keep the initial `open` list at the overview. Leave unrelated callers and consumers closed. Verify that only the paths to matching changes open automatically. Keep all siblings visible inside those groups, including every mapped table in an open datastore. Highlight only the matching changes. Rebuild previews with the installed skill when refreshing a comparison, including when reusing a cached model. Atlas applies common forward SQL column migrations to known tables in path order, skipping `.down.sql` and recognized rollback sections.
 
 For application or ORM changes that the readers miss, use `kind: "schema"` with the exact mapped table name or `table.column` as the subject. For example, a new field in a Prisma model can use `{"kind":"schema","subject":"orders.region","after":"Nullable text","impact":"additive"}` under the changed file in `dataChanges`. Supply only `after` for an addition, only `before` for a removal and both for a modification. Use the database identifiers even when describing effects in another language. Never label a query-only behavior change as a column change.
 
